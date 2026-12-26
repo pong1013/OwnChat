@@ -10,17 +10,15 @@ Let recruiters ask about your work, give customers answers from your product doc
 
 ## Quick start
 
-With Docker Compose v2, Git and OpenSSL installed, run:
+With Docker running, start OwnChat and read your private, one-time Setup Code.
 
 ```sh
-git clone https://github.com/pong1013/OwnChat.git
-cd OwnChat
-if [ ! -e .env ]; then
-  (umask 077; printf 'OWNCHAT_SETUP_CODE=%s\n' "$(openssl rand -hex 24)" > .env)
-fi
-docker compose up --build -d
+docker run -d --name ownchat --restart unless-stopped -p 127.0.0.1:3000:3035 -v ownchat-data:/app/data --add-host host.docker.internal:host-gateway ghcr.io/pong1013/ownchat:latest
+docker logs ownchat
 ```
 
-Open [the admin page](http://localhost:3000/admin). Use the Setup Code in your local `.env` to claim your admin account, then choose your models, add a source and start setup. When it's ready, open [your chat](http://localhost:3000/chat).
+Open [Admin](http://localhost:3000/admin), enter the code and create your account. Choose your models, add a document and run setup. Then [start chatting](http://localhost:3000/chat).
 
-[User guide](docs/user-guide.md) · [Free models and quota resets](docs/user-guide.md#choose-a-model)
+If the code hasn't appeared yet, retry `docker logs ownchat` after startup. **Version 0.1.0** (including when tagged `latest`) needs a [manually supplied code](docs/user-guide.md#version-010).
+
+[Docker Compose and updates](docs/user-guide.md) · [Free models and quota resets](docs/user-guide.md#choose-a-model)

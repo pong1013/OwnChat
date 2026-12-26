@@ -23,6 +23,9 @@ test('shows setup to the first administrator on the home page', async () => {
   render(<App />);
   expect(await screen.findByRole('heading', { name: /create your administrator/i })).toBeInTheDocument();
   expect(screen.getByLabelText(/setup code/i)).toBeInTheDocument();
+  expect(screen.getByText('docker logs ownchat')).toBeInTheDocument();
+  expect(screen.getByText('docker compose logs ownchat')).toBeInTheDocument();
+  expect(screen.getByText('OWNCHAT_SETUP_CODE')).toBeInTheDocument();
 });
 
 test('requires server-authenticated administrator for the admin page', async () => {
@@ -32,6 +35,7 @@ test('requires server-authenticated administrator for the admin page', async () 
   render(<App />);
   expect(await screen.findByRole('heading', { name: /administrator sign in/i })).toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: /ownchat administration/i })).not.toBeInTheDocument();
+  expect(screen.queryByText('docker logs ownchat')).not.toBeInTheDocument();
 });
 
 test('shows the admin workspace only with a server-authenticated administrator', async () => {
