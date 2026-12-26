@@ -2,25 +2,47 @@
 
 ## Run OwnChat
 
-Install Docker with Docker Compose v2. Run these commands in a shell with Git and OpenSSL:
+Use [Docker Run](../README.md#quick-start) or Docker Compose v2 on an Intel/AMD x64 or ARM64 computer. Both methods start a local server on port 3000. Use the same method for updates so you keep the same data volume.
+
+### Docker Compose
+
+Save [docker-compose.yml](../docker-compose.yml) in a dedicated directory. Open a terminal there and run the following commands. You only need the Compose file and Docker.
 
 ```sh
-git clone https://github.com/pong1013/OwnChat.git
-cd OwnChat
-if [ ! -e .env ]; then
-  (umask 077; printf 'OWNCHAT_SETUP_CODE=%s\n' "$(openssl rand -hex 24)" > .env)
-fi
-docker compose up --build -d
+docker compose up -d
+docker compose logs -f ownchat
 ```
 
-Open [the administrator page](http://localhost:3000/admin). Read the Setup Code from your local `.env` file and use it to create the first administrator account. Keep that file private. Once claimed, sign in with your administrator account.
+Copy the **Setup Code** from the startup logs. Press Ctrl+C to stop following the logs. Open [Admin](http://localhost:3000/admin) and enter the code to create your administrator account. The code survives restarts until the first administrator signs up. After that, even a code still visible in old logs cannot claim the account again.
+
+Keep logs private. If other people can read them, set a long random `OWNCHAT_SETUP_CODE` in a private `.env` file before starting Compose. For Docker Run pass `--env-file .env` before the image name. A supplied code takes precedence and is never printed.
+
+### Version 0.1.0
+
+The original 0.1.0 image does not generate a code. This also applies while `latest` points to 0.1.0. Before starting, create a private `.env` containing `OWNCHAT_SETUP_CODE=` followed by a unique random value from a password manager. With Compose, set `OWNCHAT_IMAGE=ghcr.io/pong1013/ownchat:0.1.0` on a separate line to pin this version. With Docker Run, add `--env-file .env` before the image name. If you already started without a code, recreate the container with this setting and the same volume. Use the value from the file on the admin page.
+
+### Configure your AI
 
 1. In **AI model configuration**, choose a recommended configuration or select a provider yourself. Enter any required API keys. Test and save **both** the chat and embedding models.
 2. In **Personalize your AI**, choose how the assistant answers, who can use it, and how many live questions it can accept. Save your settings.
 3. In **Knowledge Base**, add at least one source. Review the three default **Preset questions and answers** and save any draft changes.
 4. In **Setup Wizard**, click **Start setup**. Wait for an active version, then try **Test active Knowledge Base** or open [the chat page](http://localhost:3000/chat). Visitors sign in by default. To share with guests, select **Public chat** or **Limited public chat**.
 
-Use `docker compose logs -f ownchat` to check service startup. Restarting or rebuilding keeps the named `ownchat-data` volume mounted at `/app/data`. Back up that volume, which contains accounts, model credentials, uploaded content, and the Knowledge Base. Running `docker compose down -v` deletes it.
+### Back up and update
+
+The volume at `/app/data` holds accounts, provider credentials, uploaded files and the Knowledge Base. Docker Run uses `ownchat-data`. Compose normally prefixes that name with the project name. Keep the same directory and project name, and avoid `docker compose down -v`, which deletes the volume.
+
+Stop OwnChat before backing up. In Docker Desktop, export the matching volume from **Volumes** and keep it private. Alternatively, in a POSIX shell, use the following commands for Compose. The archive is created in the current directory. For Docker Run, replace the first two lines with `docker stop ownchat` and `id=ownchat`.
+
+```sh
+docker compose stop ownchat
+id=$(docker compose ps -aq ownchat)
+(umask 077; docker run --rm --volumes-from "$id":ro alpine tar -czf - -C /app/data . > "ownchat-$(date +%Y%m%d-%H%M%S).tar.gz")
+```
+
+Verify the backup before replacing a container. For Compose, use `docker compose pull` followed by `docker compose up -d`. For Docker Run, use `docker pull ghcr.io/pong1013/ownchat:latest`, then `docker rm ownchat` and repeat the original run command with the same volume and any custom settings.
+
+To build from a source checkout, run `docker build -t ownchat:local .` in the repository root. Set `OWNCHAT_IMAGE=ownchat:local` in `.env` and run `docker compose up -d --pull never`. Rebuild locally for updates.
 
 For an older ArticleMind installation, start with a fresh OwnChat volume and reimport your original documents from the new administrator page.
 
@@ -28,7 +50,7 @@ For an older ArticleMind installation, start with a fresh OwnChat volume and rei
 
 Set `OWNCHAT_GOOGLE_CLIENT_ID` in `.env` to a Google OAuth Web client ID if you want Google sign-in. Add your app's browser origin to the client's **Authorized JavaScript origins**. For local setup, add `http://localhost` and `http://localhost:3000`. [Google client setup](https://developers.google.com/identity/oauth2/web/guides/get-google-api-clientid)
 
-When serving OwnChat over HTTPS, set `OWNCHAT_SECURE_COOKIE=true` in `.env` so browsers send session and visitor cookies only over HTTPS. Leave the default for the local HTTP quickstart. After changing environment variables, run `docker compose up -d` to apply them. The Compose configuration publishes port 3000 on the host, so control who can reach it before sharing the site.
+When serving OwnChat over HTTPS, set `OWNCHAT_SECURE_COOKIE=true` in `.env` so browsers send session and visitor cookies only over HTTPS. Leave the default for the local HTTP quickstart. After changing environment variables, run `docker compose up -d` to apply them. The default port is bound to localhost. To share externally, configure an HTTPS reverse proxy on the host and review visitor access first.
 
 ## Choose a model
 
@@ -81,3 +103,11 @@ The end-to-end smoke test requires Docker and Python 3. It builds an isolated Ow
 ```sh
 python3 verification/issue-9/smoke.py
 ```
+
+## Publish a release image
+
+Maintainers publish a GitHub Release tagged `vMAJOR.MINOR.PATCH`. GitHub Actions builds and smoke-tests AMD64 and ARM64 separately, then publishes a multi-platform image to GHCR. After the first push, check the package visibility and make it public before recommending anonymous pulls.
+
+A stable `v1.2.3` produces `1.2.3` and advances `1.2`, `1` and `latest` when no newer stable version occupies those channels. Prereleases such as `v1.2.3-rc.1` publish only the exact version. Use a specific version in `OWNCHAT_IMAGE` to control when Compose upgrades.
+
+To backfill an existing published release, choose **Actions → Publish OwnChat image → Run workflow** on the default branch and enter its tag, for example `v0.1.0`. This builds the tagged source and leaves the release downloads intact.

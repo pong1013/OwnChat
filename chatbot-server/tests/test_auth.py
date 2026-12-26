@@ -1,5 +1,8 @@
 """Exercise the public bootstrap and administrator API."""
+from contextlib import redirect_stdout
+import io
 import os
+import re
 import hashlib
 import sqlite3
 import time
@@ -13,6 +16,28 @@ from main import create_app
 
 
 class AuthTests(unittest.TestCase):
+    def test_generated_code_survives_restart_until_admin_claim(self):
+        with tempfile.TemporaryDirectory() as data_dir, patch.dict(os.environ, {
+            'OWNCHAT_DATA_DIR': data_dir, 'OWNCHAT_SETUP_CODE': '',
+        }):
+            path = Path(data_dir) / 'setup-code'
+            with redirect_stdout(io.StringIO()) as logs, TestClient(create_app()):
+                codes = re.findall(r'^Setup Code: (\S+)$', logs.getvalue(), re.MULTILINE)
+                self.assertEqual(len(codes), 1)
+                self.assertGreaterEqual(len(codes[0]), 32)
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+            with redirect_stdout(io.StringIO()) as logs, TestClient(create_app()) as client:
+                self.assertTrue(codes[0] in logs.getvalue())
+                payload = {'setup_code': codes[0], 'email': 'owner@example.test', 'password': 'owner-password'}
+                self.assertEqual(client.post('/api/auth/setup', json=payload).status_code, 200)
+                self.assertFalse(path.exists())
+
+            with redirect_stdout(io.StringIO()) as logs, TestClient(create_app()) as client:
+                self.assertEqual(client.post('/api/auth/setup', json=payload).status_code, 409)
+                self.assertFalse('Setup Code:' in logs.getvalue())
+                self.assertFalse(path.exists())
+
     def test_fresh_instance_reports_uninitialized_and_protects_admin(self):
         with tempfile.TemporaryDirectory() as data_dir, patch.dict(os.environ, {
             'OWNCHAT_DATA_DIR': data_dir,

@@ -182,7 +182,9 @@ function Administrator() {
       <h1>{status.initialized ? (registering ? 'Create an account' : pathname === '/admin' ? 'Administrator sign in' : 'Sign in') : 'Create your administrator'}</h1>
       <p>{status.initialized
         ? 'Sign in to manage your personal AI.'
-        : 'Use the one-time setup code configured during deployment to claim this OwnChat installation.'}</p>
+        : <>Find your one-time setup code by running <code>docker logs ownchat</code> or{' '}
+          <code>docker compose logs ownchat</code> on the host. If you set{' '}
+          <code>OWNCHAT_SETUP_CODE</code>, use that value instead. Keep the code private.</>}</p>
       <form onSubmit={submit}>
         {!status.initialized && (
           <label>Setup code
