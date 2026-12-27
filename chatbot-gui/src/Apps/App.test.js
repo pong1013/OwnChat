@@ -23,6 +23,7 @@ test('shows setup to the first administrator on the home page', async () => {
   fetch.mockImplementation(() => response({ initialized: false, authenticated: false, role: null }));
   render(<App />);
   expect(await screen.findByRole('heading', { name: /create your administrator/i })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /Setup progress.*0\/4/ })).toBeVisible();
   expect(screen.getByLabelText(/setup code/i)).toBeInTheDocument();
   expect(screen.getByText('docker exec ownchat cat /app/data/setup-code')).toBeInTheDocument();
   const writeText = jest.fn().mockResolvedValue(undefined);
@@ -57,6 +58,7 @@ test('administrator sees explained registration choices', async () => {
     ? { mode: 'closed', emails: [], domains: [] }
     : { initialized: true, authenticated: true, role: 'admin' }));
   render(<App />);
+  fireEvent.click(await screen.findByRole('button', { name: /Access & registration/ }));
   expect(await screen.findByRole('radio', { name: /public registration/i })).toBeInTheDocument();
   expect(screen.getByRole('radio', { name: /restricted registration/i })).toBeInTheDocument();
   expect(screen.getByRole('radio', { name: /closed registration/i })).toBeChecked();
@@ -147,6 +149,10 @@ test('out-of-order model saves preserve both credentials and disable templates u
   expect(screen.getByLabelText('Chat model API key')).toHaveAttribute('placeholder', 'Saved — leave blank to keep');
   expect(screen.getByLabelText('Embedding model API key')).toHaveAttribute('placeholder', 'Saved — leave blank to keep');
   expect(template).toBeEnabled();
+  expect(screen.getByRole('button', { name: /Setup progress.*2\/4/ })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: /Continue to Knowledge Base/ }));
+  expect(screen.getByRole('heading', { name: 'Knowledge Base' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: /AI models/ }));
   fireEvent.click(template);
   expect(screen.queryByText('Chat model saved.')).not.toBeInTheDocument();
   expect(screen.queryByText('Embedding model saved.')).not.toBeInTheDocument();
@@ -180,9 +186,11 @@ test('administrator adds a knowledge source and retries failed setup', async () 
   render(<App />);
   expect(await screen.findByText(/setup failed during embedding/i)).toBeInTheDocument();
   expect(screen.getByText(/active version 1/i)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /Knowledge Base/ }));
   fireEvent.change(screen.getByLabelText('Knowledge file'), { target: { files: [new File(['notes'], 'notes.txt')] } });
   fireEvent.click(screen.getByRole('button', { name: 'Add file' }));
   expect(await screen.findByText('notes.txt')).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole('button', { name: /Continue to activation/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Retry setup' }));
   expect(await screen.findByText(/active version 2/i)).toBeInTheDocument();
   expect(screen.getByRole('progressbar')).toHaveValue(100);
@@ -391,6 +399,10 @@ test('administrator edits a draft question and a published answer separately', a
     return response({ initialized: true, authenticated: true, role: 'admin' });
   });
   render(<App />);
+  const toggle = await screen.findByRole('button', { name: /Setup progress.*2\/4/ });
+  await waitFor(() => expect(toggle).toHaveAttribute('aria-expanded', 'false'));
+  fireEvent.click(toggle);
+  fireEvent.click(screen.getByRole('button', { name: /Preset questions/ }));
   fireEvent.change(await screen.findByLabelText('Preset question 1'), { target: { value: 'Revised question?' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save preset questions' }));
   expect(await screen.findByText('Preset questions saved. Run setup to publish the draft.')).toBeInTheDocument();
@@ -457,4 +469,62 @@ test('an unclaimed site at the registration URL still offers first administrator
   fireEvent.change(await screen.findByLabelText('Setup code'), { target: { value: 'test-code' } });
   expect(screen.queryByText(/registration is closed/i)).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeInTheDocument();
+});
+
+test('guides an administrator to the first unfinished step from saved data', async () => {
+  fetch.mockImplementation(path => {
+    if (path === '/api/admin/models') return response({
+      chat: { provider: 'ollama', model: 'chat', parameters: {} },
+      embedding: { provider: 'ollama', model: 'embed', parameters: {} },
+      providers: { chat: [], embedding: [] }, templates: [],
+    });
+    if (path === '/api/admin/knowledge') return response({ sources: [], setup: { status: 'idle', progress: 0 } });
+    return response({ initialized: true, authenticated: true, role: 'admin' });
+  });
+  render(<App />);
+  expect(await screen.findByRole('button', { name: /Setup progress.*2\/4/ })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /Knowledge Base/ })).toHaveAttribute('aria-current', 'step');
+  expect(screen.getByRole('heading', { name: 'Knowledge Base' })).toBeVisible();
+  expect(screen.queryByRole('heading', { name: 'AI model configuration' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /AI models/ }));
+  expect(screen.getByRole('heading', { name: 'AI model configuration' })).toBeVisible();
+});
+
+test('shows setup failures, recovery and the published chat in Traditional Chinese', async () => {
+  localStorage.setItem('ownchat.language', 'zh-TW');
+  fetch.mockImplementation(path => {
+    if (path === '/api/admin/knowledge') return response({
+      sources: [{ id: 1, kind: 'url', name: 'https://example.org' }],
+      setup: { status: 'failed', stage: 'embedding', progress: 40, error: 'Setup failed during embedding.' },
+    });
+    if (path === '/api/admin/knowledge/setup') return response({
+      status: 'ready', stage: 'ready', progress: 100, active_version: 1,
+    });
+    return response({ initialized: true, authenticated: true, role: 'admin' });
+  });
+  render(<App />);
+  await waitFor(() => expect(screen.getByText(/建立向量.*40%/)).toBeVisible());
+  fireEvent.click(screen.getByRole('button', { name: '重試設定' }));
+  expect(await screen.findByRole('link', { name: '前往聊天' })).toHaveAttribute('href', '/chat');
+  expect(screen.getByRole('progressbar')).toHaveValue(100);
+});
+
+test('unsaved optional questions do not block activation but a pending save finishes first', async () => {
+  let finish;
+  const presets = { draft: [{ id: 1, question: 'Who?' }], published: [] };
+  fetch.mockImplementation((path, options) => {
+    if (path === '/api/admin/presets') {
+      if (options?.method === 'POST') return new Promise(resolve => { finish = resolve; });
+      return response(presets);
+    }
+    return response({ sources: [{ id: 1, name: 'example.txt' }], setup: { status: 'idle', progress: 0 } });
+  });
+  render(<KnowledgeSettings />);
+  fireEvent.change(await screen.findByLabelText('Preset question 1'), { target: { value: 'What?' } });
+  const start = screen.getByRole('button', { name: 'Start setup' });
+  expect(start).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Save preset questions' }));
+  expect(start).toBeDisabled();
+  await act(async () => finish(await response(presets)));
+  expect(start).toBeEnabled();
 });

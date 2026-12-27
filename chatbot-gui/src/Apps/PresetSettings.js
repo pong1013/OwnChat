@@ -35,7 +35,7 @@ export default function PresetSettings({ activeVersion, running, onPending }) {
   }, [activeVersion]);
 
   useEffect(() => {
-    onPending(dirty || busy);
+    onPending({ dirty, busy });
   }, [dirty, busy, onPending]);
 
   function changeDraft(updated) {

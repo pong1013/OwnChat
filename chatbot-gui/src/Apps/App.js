@@ -5,6 +5,7 @@ import './App.css';
 import './Site.css';
 import SiteFrame, { usePreferences } from './Preferences';
 import { authMessage } from './AuthMessages';
+import SetupNavigation from './SetupNavigation';
 import SetupGuide from './SetupGuide';
 import ModelSettings from './ModelSettings';
 import KnowledgeSettings from './KnowledgeSettings';
@@ -76,6 +77,54 @@ function RegistrationSettings() {
     {message && <p role="status">{message}</p>}
     <button type="submit" disabled={saving}>Save registration settings</button>
   </form>;
+}
+
+function Workspace({ children }) {
+  const { t } = usePreferences();
+  const [models, setModels] = useState(null);
+  const [progress, setProgress] = useState(null);
+  const [selected, select] = useState(null);
+  const setup = progress?.setup;
+  const activated = setup?.status === 'ready' && setup.active_version != null;
+  const next = ['ready', 'running', 'failed'].includes(setup?.status) ? 'activate'
+    : !models ? 'models' : !progress?.sources ? 'knowledge' : 'activate';
+  const step = selected || next;
+  useEffect(() => {
+    if (!selected && models !== null && progress) select(next);
+  }, [models, progress, selected, next]);
+
+  function choose(id) {
+    select(id);
+    if (window.scrollY) window.scrollTo(0, 0);
+  }
+  return <div className="guided-workspace">
+    <SetupNavigation step={step} onSelect={choose} models={models} sources={progress?.sources} activated={activated} />
+    <section className="ownchat-panel ownchat-admin-panel">
+      {children}
+      <div hidden={step !== 'admin'}>
+        <h2>{t('Administrator', '管理員')}</h2>
+        <p>{t('You are signed in as the administrator.', '你已使用管理員帳號登入。')}</p>
+      </div>
+      <div hidden={step !== 'models'}>
+        <ModelSettings request={request} onReady={setModels} />
+        {models && <button className="step-next" onClick={() => choose('knowledge')}>
+          {t('Continue to Knowledge Base', '繼續建立知識庫')} →
+        </button>}
+      </div>
+      <div hidden={!['knowledge', 'presets', 'activate'].includes(step)}>
+        <KnowledgeSettings step={step} onProgress={setProgress} />
+        {step === 'knowledge' && progress?.sources && <button className="step-next" onClick={() => choose('activate')}>
+          {t('Continue to activation', '繼續啟用 AI')} →
+        </button>}
+      </div>
+      <div hidden={step !== 'personalize'}>
+        <ChatSettings request={request} />
+      </div>
+      <div hidden={step !== 'access'}>
+        <RegistrationSettings />
+      </div>
+    </section>
+  </div>;
 }
 
 function Administrator() {
@@ -162,16 +211,13 @@ function Administrator() {
 
   if (status.authenticated && status.role === 'admin') {
     return (
-      <section className="ownchat-panel ownchat-admin-panel">
-        <h1>{t('OwnChat administration', 'OwnChat 管理中心')}</h1>
-        <p>{t('Configure your models and knowledge base to get started.', '設定模型與知識庫，開始使用你的 AI。')}</p>
-        {error && <p role="alert">{authMessage(error, t)}</p>}
-        <ModelSettings request={request} />
-        <KnowledgeSettings />
-        <ChatSettings request={request} />
-        <RegistrationSettings />
-        <button className="ownchat-secondary" onClick={logout} disabled={busy}>{t('Sign out', '登出')}</button>
-      </section>
+      <Workspace>
+        <div className="workspace-header">
+          <h1>{t('OwnChat administration', 'OwnChat 管理中心')}</h1>
+          {error && <p role="alert">{authMessage(error, t)}</p>}
+          <button className="ownchat-secondary" onClick={logout} disabled={busy}>{t('Sign out', '登出')}</button>
+        </div>
+      </Workspace>
     );
   }
 
@@ -186,6 +232,8 @@ function Administrator() {
   const title = registering ? t('Create an account', '建立帳號')
     : pathname === '/admin' ? t('Administrator sign in', '管理員登入') : t('Sign in', '登入');
   return (
+    <div className={firstRun ? 'guided-workspace' : undefined}>
+    {firstRun && <SetupNavigation />}
     <section className={firstRun ? 'ownchat-panel first-run' : 'ownchat-panel auth-panel'}>
       {firstRun && <div aria-hidden="true" className="setup-symbol">
         <svg width="68" height="68" viewBox="0 0 68 68">
@@ -234,6 +282,7 @@ function Administrator() {
         {!firstRun && registering && status.signup_mode === 'restricted' && <p>{t('Register using your allowed Google account. Existing accounts can still sign in with their password.', '請使用獲准的 Google 帳號註冊。現有使用者仍可使用密碼登入。')}</p>}
       </div>
     </section>
+    </div>
   );
 }
 

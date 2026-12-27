@@ -119,7 +119,7 @@ function ModelForm({ kind, providers, value, saved, onChange, onSave, request, b
   </form>;
 }
 
-export default function ModelSettings({ request }) {
+export default function ModelSettings({ request, onReady }) {
   const { t } = usePreferences();
   const cards = {
     google: ['Google Gemini', t('One key for both models. Free tier for eligible projects.', '一組金鑰設定兩個模型。符合資格的專案可用免費額度。')],
@@ -143,6 +143,10 @@ export default function ModelSettings({ request }) {
     }).catch(() => { if (active) setError(true); });
     return () => { active = false; };
   }, [request]);
+
+  useEffect(() => {
+    if (settings || error) onReady?.(Boolean(settings?.chat && settings?.embedding));
+  }, [settings, error, onReady]);
 
   function applyTemplate(template) {
     setDrafts(previous => ({
