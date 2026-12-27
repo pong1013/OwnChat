@@ -1,9 +1,19 @@
 import { usePreferences } from './Preferences';
 
+// Only narrow the server's validation bounds for verified provider/model pairs.
+const modelLimits = {
+  'google:gemini-embedding-001': { dimensions: { min: 128, max: 3072 } },
+  'ollama:nomic-embed-text': { dimensions: { max: 768 } },
+  'ollama:nomic-embed-text:latest': { dimensions: { max: 768 } },
+  'groq:qwen/qwen3.8-27b': { max_tokens: { max: 16384 } },
+  'google:gemini-3.5-flash-lite': { max_tokens: { max: 65536 } },
+};
+
 // Mirror validate_config. Empty inputs omit the option so each provider chooses its default.
-export default function ModelParameters({ kind, provider, parameters, busy, onChange }) {
+export default function ModelParameters({ kind, provider, model, parameters, busy, onChange }) {
   const { t } = usePreferences();
   const chat = kind === 'chat';
+  const limits = modelLimits[provider.id + ':' + model.trim()];
   const fields = {
     temperature: {
       label: t('Temperature', '溫度'), min: 0, max: ['anthropic', 'groq', 'mistralai'].includes(provider.id) ? 1 : 2,
@@ -25,9 +35,10 @@ export default function ModelParameters({ kind, provider, parameters, busy, onCh
   const defaults = t('Default', '預設');
   return <details>
     <summary>{chat ? t('Advanced chat settings', '聊天進階設定') : t('Advanced embedding settings', '向量化進階設定')} · {t('Optional', '選填')}</summary>
-    <p>{t('Leave blank for provider defaults. Individual models may have lower limits.', '留空即使用供應商預設值，個別模型的上限可能較低。')}</p>
+    <p>{t('Leave blank for provider defaults.', '留空即使用供應商預設值。')}
+      {!limits && t(' These are general limits. Check your model’s supported range.', ' 這裡顯示通用範圍，請確認模型實際支援的數值。')}</p>
     {provider.parameters.map(key => {
-      const { label, min, max, step, help } = fields[key];
+      const { label, min, max, step, help } = { ...fields[key], ...limits?.[key] };
       const value = parameters[key] ?? '';
       function change({ target }) {
         const next = target.type === 'range' && step === 'any' ? Number(target.value).toFixed(2) : target.value;
@@ -41,7 +52,7 @@ export default function ModelParameters({ kind, provider, parameters, busy, onCh
           <input type="range" aria-label={label + t(' slider', '滑桿')} aria-describedby={name + '-help'}
             min={min} max={max} step={step} value={value === '' ? min : value} aria-valuetext={value === '' ? defaults : String(value)}
             onChange={change} disabled={busy} />
-          <input id={name} type="number" aria-describedby={name + '-help'} placeholder={defaults}
+          <input id={name} type="number" onInvalid={event => { event.currentTarget.closest('details').open = true; }} aria-describedby={name + '-help'} placeholder={defaults}
             min={min} max={max} step={step} value={value} onChange={change} disabled={busy} />
         </div>
       </div>;

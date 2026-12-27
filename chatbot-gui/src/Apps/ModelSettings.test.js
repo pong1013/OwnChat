@@ -6,7 +6,7 @@ function setup() {
     chat: ['google', 'groq'].map(id => ({
       id, label: id, parameters: ['temperature', 'max_tokens', 'timeout'], key_required: true,
     })),
-    embedding: [{ id: 'google', label: 'google', parameters: ['dimensions'], key_required: true }],
+    embedding: ['google', 'ollama'].map(id => ({ id, label: id, parameters: ['dimensions'], key_required: id === 'google' })),
   };
   const templates = [
     { id: 'gemini-free', label: 'Gemini starter', chat: { provider: 'google', model: 'flash' },
@@ -67,4 +67,43 @@ test('the selected card is marked and dragging yields readable decimals', async 
   fireEvent.click(screen.getByText(/Advanced chat settings/));
   fireEvent.change(screen.getByRole('slider', { name: /Temperature/ }), { target: { value: '0.34213' } });
   expect(screen.getByRole('spinbutton', { name: /Temperature/ })).toHaveValue(0.34);
+});
+
+test('switching model IDs preserves a token setting but blocks requests above the new model limit', async () => {
+  const request = setup();
+  fireEvent.click(await screen.findByRole('button', { name: /Groq/ }));
+  fireEvent.change(screen.getByLabelText('Chat model API key'), { target: { value: 'dummy-key' } });
+  fireEvent.click(screen.getByText(/Advanced chat settings/));
+  const tokens = screen.getByRole('spinbutton', { name: 'Maximum output tokens' });
+  fireEvent.change(tokens, { target: { value: '20000' } });
+  expect(tokens).toBeValid();
+  fireEvent.change(screen.getByLabelText('Chat model ID'), { target: { value: 'qwen/qwen3.8-27b' } });
+  expect(screen.getByRole('slider', { name: /Maximum output/ })).toHaveAttribute('max', '16384');
+  expect(tokens).toHaveValue(20000);
+  expect(tokens).toBeInvalid();
+  fireEvent.click(screen.getByRole('button', { name: 'Test chat model' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save chat model' }));
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  ['google', 'gemini-embedding-001', 128, 3072],
+  ['ollama', 'nomic-embed-text', 1, 768],
+])('restricts both dimension controls for %s and restores the fallback for other models', async (provider, model, min, max) => {
+  setup();
+  fireEvent.change(await screen.findByLabelText('Embedding model provider'), { target: { value: provider } });
+  const id = screen.getByLabelText('Embedding model ID');
+  fireEvent.change(id, { target: { value: model } });
+  fireEvent.click(screen.getByText(/Advanced embedding settings/));
+  const input = screen.getByRole('spinbutton', { name: 'Embedding dimensions' });
+  const slider = screen.getByRole('slider', { name: /Embedding dimensions/ });
+  for (const control of [input, slider]) {
+    expect(control).toHaveAttribute('min', String(min));
+    expect(control).toHaveAttribute('max', String(max));
+  }
+  fireEvent.change(input, { target: { value: String(max + 1) } });
+  expect(input).toBeInvalid();
+  fireEvent.change(id, { target: { value: 'unknown' } });
+  expect(input).toBeValid();
+  expect(slider).toHaveValue(String(max + 1));
 });

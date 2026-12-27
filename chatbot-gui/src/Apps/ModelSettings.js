@@ -79,7 +79,7 @@ function ModelForm({ kind, providers, value, saved, onChange, onSave, request, b
   }
 
   // A user can keep an existing credential only for its saved provider and endpoint.
-  return <form className="model-form" onSubmit={event => { event.preventDefault(); submit(false); }}>
+  return <form className="model-form" onSubmit={event => { event.preventDefault(); if (event.currentTarget.reportValidity()) submit(false); }}>
     <header>
       <h3>{title}</h3>
       <p>{chat ? t('Writes the answer visitors see.', '撰寫訪客看到的回答。')
@@ -109,7 +109,7 @@ function ModelForm({ kind, providers, value, saved, onChange, onSave, request, b
       <input type="checkbox" disabled={busy} checked={value.clear_key} onChange={event => update({ clear_key: event.target.checked, api_key: '' })} />
       {t('Remove saved API key', '移除已儲存的 API 金鑰')}
     </label>}
-    {!!provider?.parameters?.length && <ModelParameters kind={kind} provider={provider} busy={busy}
+    {!!provider?.parameters?.length && <ModelParameters kind={kind} provider={provider} model={value.model} busy={busy}
       parameters={value.parameters} onChange={parameters => update({ parameters })} />}
     {message && <p role={error ? 'alert' : 'status'}>{messages[message]}</p>}
     <div className="model-actions">
