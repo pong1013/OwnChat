@@ -45,7 +45,7 @@ class AuthTests(unittest.TestCase):
         }), TestClient(create_app()) as client:
             self.assertEqual(client.get('/api/auth/status').json(), {
                 'initialized': False, 'authenticated': False, 'role': None,
-                'account_id': None, 'signup_mode': 'closed', 'google_client_id': None,
+                'account_id': None, 'signup_mode': 'closed', 'google_client_id': None, 'site_language': None,
             })
             self.assertEqual(client.get('/api/admin/status').status_code, 401)
 

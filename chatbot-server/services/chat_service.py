@@ -27,6 +27,7 @@ class ChatSettings(BaseModel):
     welcome: str = Field(default='Hello! How can I help you?', max_length=1000)
     system_prompt: str = Field(default='', max_length=4000)
     language: str = Field(default='Match the visitor', max_length=100)
+    site_language: Literal['en', 'zh-TW'] | None = None
     tone: str = Field(default='Friendly and helpful', max_length=100)
     show_sources: bool = True
     answer_mode: Literal['knowledge-only', 'mixed'] = 'knowledge-only'

@@ -528,3 +528,54 @@ test('unsaved optional questions do not block activation but a pending save fini
   await act(async () => finish(await response(presets)));
   expect(start).toBeEnabled();
 });
+
+test('site language takes priority over the browser but respects a saved visitor preference', async () => {
+  fetch.mockImplementation(() => response({ initialized: true, authenticated: false, site_language: 'zh-TW' }));
+  const view = render(<App />);
+  expect(await screen.findByRole('heading', { name: '管理員登入' })).toBeVisible();
+  fireEvent.change(screen.getByLabelText('語言'), { target: { value: 'en' } });
+  view.unmount();
+  render(<App />);
+  expect(await screen.findByRole('heading', { name: 'Administrator sign in' })).toBeVisible();
+});
+
+test('save access limits separately from a pending personalization draft and site language', async () => {
+  let saved = { name: 'Original', daily_user_limit: 3, language: 'Spanish' };
+  fetch.mockImplementation((path, options) => {
+    if (path === '/api/admin/chat-settings') {
+      if (options.body) saved = JSON.parse(options.body);
+      return response(saved);
+    }
+    return response({ initialized: true, authenticated: true, role: 'admin' });
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByRole('button', { name: /Personalization/ }));
+  fireEvent.change(await screen.findByLabelText('AI name'), { target: { value: 'Updated' } });
+  fireEvent.change(screen.getByLabelText('Site language'), { target: { value: 'zh-TW' } });
+  fireEvent.click(screen.getByRole('button', { name: /Access & registration/ }));
+  fireEvent.change(screen.getByLabelText('Daily questions per visitor'), { target: { value: '6' } });
+  fireEvent.click(screen.getByText('Save access settings'));
+  await screen.findByText('Access settings saved.');
+  expect(saved).toMatchObject({ daily_user_limit: 6, name: 'Original', site_language: null });
+  fireEvent.click(screen.getByRole('button', { name: /Personalization/ }));
+  fireEvent.click(screen.getByText('Save AI settings'));
+  await screen.findByText('AI 設定已儲存。');
+  expect(saved).toMatchObject({ daily_user_limit: 6, name: 'Updated', site_language: 'zh-TW', language: 'Spanish' });
+});
+
+test('optional forms explain registration and preset answer publication in Traditional Chinese', async () => {
+  localStorage.setItem('ownchat.language', 'zh-TW');
+  fetch.mockImplementation(path => {
+    if (path === '/api/admin/registration') return response({ mode: 'closed' });
+    if (path === '/api/admin/presets') return response({ draft: [], published: [] });
+    return response({ initialized: true, authenticated: true, role: 'admin' });
+  });
+  render(<App />);
+  fireEvent.click(await screen.findByRole('button', { name: /訪客及註冊權限/ }));
+  fireEvent.click(await screen.findByRole('radio', { name: /限制註冊/ }));
+  expect(screen.getByLabelText(/允許的電子郵件/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: /預設問答/ }));
+  expect(await screen.findByText(/不會使用即時提問額度/)).toBeVisible();
+  fireEvent.click(await screen.findByRole('button', { name: '新增問題' }));
+  expect(screen.getByLabelText('預設問題 1')).toBeVisible();
+});

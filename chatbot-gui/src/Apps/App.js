@@ -24,18 +24,21 @@ async function request(path, payload) {
   return data;
 }
 
-const registrationChoices = [
-  ['public', 'Public registration', 'Anyone can create an account using a password or Google.'],
-  ['restricted', 'Restricted registration', 'New accounts require an allowed, verified Google email or domain. Existing password accounts can still sign in.'],
-  ['closed', 'Closed registration', 'New accounts cannot register. Existing users can still sign in.'],
-];
-
 function RegistrationSettings() {
+  const { t } = usePreferences();
+  const registrationChoices = [
+    ['public', t('Public registration', '開放註冊'), t('Anyone can register with a password or with Google if enabled.',
+      '任何人都可以用密碼註冊。若已啟用 Google 登入，也可透過 Google 註冊。')],
+    ['restricted', t('Restricted registration', '限制註冊'), t('New accounts require an allowed, verified Google email or domain. Existing password accounts can still sign in.',
+      '新帳號須使用以下允許的 Google 電子郵件或網域，並通過 Google 驗證。既有帳號仍可用密碼登入。')],
+    ['closed', t('Closed registration', '關閉註冊'), t('New accounts cannot register. Existing users can still sign in.',
+      '停止建立新帳號，既有使用者仍可登入。')],
+  ];
   const [settings, setSettings] = useState(null);
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
   useEffect(() => {
-    request('/api/admin/registration').then(setSettings).catch(failure => setMessage(failure.message));
+    request('/api/admin/registration').then(setSettings).catch(() => setMessage('error'));
   }, []);
   function update(key, value) {
     setSettings(previous => ({ ...previous, [key]: value }));
@@ -44,38 +47,45 @@ function RegistrationSettings() {
   async function save(event) {
     event.preventDefault();
     setSaving(true);
+    setMessage('');
     try {
-      await request('/api/admin/registration', settings);
-      setMessage('Registration settings saved.');
-    } catch (failure) {
-      setMessage(failure.message);
+      setSettings(await request('/api/admin/registration', settings));
+      setMessage('saved');
+    } catch {
+      setMessage('error');
     } finally {
       setSaving(false);
     }
   }
-  if (!settings) return <p role="status">{message || 'Loading registration settings…'}</p>;
-  return <form onSubmit={save}>
-    <fieldset className="registration-options">
-      <legend>Who can register?</legend>
+  if (!settings) return message
+    ? <p role="alert">{t('Could not load registration settings. Reload to retry.', '無法載入註冊設定，請重新整理頁面。')}</p>
+    : <p role="status">{t('Loading registration settings…', '正在載入註冊設定…')}</p>;
+  return <form onSubmit={save} className="registration-form">
+    <h2>{t('Registration', '註冊政策')}</h2>
+    <fieldset className="registration-options" disabled={saving}>
+      <legend>{t('Who can register?', '誰可以註冊？')}</legend>
       {registrationChoices.map(([mode, title, detail]) =>
         <label className="registration-option" key={mode}>
           <input type="radio" name="registration-mode" value={mode}
             checked={settings.mode === mode} onChange={() => update('mode', mode)} />
           <span><strong>{title}</strong><small>{detail}</small></span>
         </label>)}
+      {settings.mode === 'restricted' && <>
+        <p>{t('Enter one address or domain per line. Without Google sign-in or any allowed entries, nobody can register.',
+          '每行填一個電子郵件或網域。若未啟用 Google 登入或未設定允許名單，將無法註冊。')}</p>
+        <label>{t('Allowed email addresses', '允許的電子郵件')}
+          <textarea value={(settings.emails || []).join('\n')} placeholder="person@example.com"
+            onChange={event => update('emails', event.target.value.split('\n'))} />
+        </label>
+        <label>{t('Allowed Google Workspace domains', '允許的 Google Workspace 網域')}
+          <textarea value={(settings.domains || []).join('\n')} placeholder="example.com"
+            onChange={event => update('domains', event.target.value.split('\n'))} />
+        </label>
+      </>}
     </fieldset>
-    {settings.mode === 'restricted' && <>
-      <label>Allowed email addresses
-        <textarea value={(settings.emails || []).join('\n')} placeholder="person@example.com"
-          onChange={event => update('emails', event.target.value.split('\n'))} />
-      </label>
-      <label>Allowed Google Workspace domains
-        <textarea value={(settings.domains || []).join('\n')} placeholder="example.com"
-          onChange={event => update('domains', event.target.value.split('\n'))} />
-      </label>
-    </>}
-    {message && <p role="status">{message}</p>}
-    <button type="submit" disabled={saving}>Save registration settings</button>
+    {message === 'saved' && <p role="status">{t('Registration settings saved.', '註冊設定已儲存。')}</p>}
+    {message === 'error' && <p role="alert">{t('Check email addresses, domains and your connection, then retry.', '請檢查電子郵件、網域及網路連線後重試。')}</p>}
+    <button type="submit" disabled={saving}>{t('Save registration settings', '儲存註冊設定')}</button>
   </form>;
 }
 
@@ -117,8 +127,8 @@ function Workspace({ children }) {
           {t('Continue to activation', '繼續啟用 AI')} →
         </button>}
       </div>
-      <div hidden={step !== 'personalize'}>
-        <ChatSettings request={request} />
+      <div hidden={!['personalize', 'access'].includes(step)}>
+        <ChatSettings request={request} step={step} />
       </div>
       <div hidden={step !== 'access'}>
         <RegistrationSettings />
@@ -128,7 +138,7 @@ function Workspace({ children }) {
 }
 
 function Administrator() {
-  const { t, language } = usePreferences();
+  const { t, language, setSiteLanguage } = usePreferences();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const registering = pathname === "/register";
@@ -148,6 +158,10 @@ function Administrator() {
     });
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (status) setSiteLanguage(status.site_language ?? null);
+  }, [status, setSiteLanguage]);
 
   async function submit(event) {
     event.preventDefault();
