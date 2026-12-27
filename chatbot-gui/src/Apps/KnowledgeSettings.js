@@ -1,12 +1,28 @@
 import { useEffect, useState } from 'react';
+import { usePreferences } from './Preferences';
 import PresetSettings from './PresetSettings';
 
 const root = '/api/admin/knowledge';
-const stages = {
-  idle: 'Waiting to start', connection: 'Checking model connections', parsing: 'Reading and splitting sources',
-  embedding: 'Creating embeddings', indexing: 'Building the searchable index', test: 'Testing an AI response',
-  presets: 'Generating preset answers', publishing: 'Publishing the knowledge base', ready: 'Setup complete',
-};
+function setupStage(stage, t) {
+  const stages = {
+    idle: t('Waiting to start', '等待開始'), connection: t('Checking model connections', '檢查模型連線'),
+    parsing: t('Reading and splitting sources', '讀取並分割資料'), embedding: t('Creating embeddings', '建立向量'),
+    indexing: t('Building the searchable index', '建立搜尋索引'), test: t('Testing an AI response', '測試 AI 回答'),
+    presets: t('Generating preset answers', '產生預設答案'), publishing: t('Publishing the knowledge base', '發布知識庫'),
+    ready: t('Setup complete', '設定完成'),
+  };
+  return stages[stage] || t('Preparing setup', '準備設定');
+}
+
+function explain(error, t) {
+  if (/Save both/.test(error)) return t(error, '請先儲存聊天模型和向量化模型。');
+  if (/too large|10 MiB|too much|full/.test(error)) return t(error, '資料量過大，請減少來源數量或縮小檔案。');
+  if (/webpage|URL|HTML/.test(error)) return t(error, '請確認網址能公開存取，並提供可讀取的 HTML 網頁。');
+  if (/file|document|PDF|text/.test(error)) return t(error, '請使用支援的文件格式，確認內容可讀且未加密。');
+  if (/embedding|vector|dimension/i.test(error)) return t(error, '請檢查向量化模型、金鑰、額度與向量維度，再重試。');
+  if (/already running/.test(error)) return t(error, '設定正在執行中，請稍後再試。');
+  return t(error, '操作失敗。請檢查連線、來源和模型設定後重試。');
+}
 
 async function call(path, method = 'GET', body) {
   const options = { method, cache: 'no-store' };
@@ -21,7 +37,8 @@ async function call(path, method = 'GET', body) {
   return data;
 }
 
-export default function KnowledgeSettings() {
+export default function KnowledgeSettings({ step, onProgress } = {}) {
+  const { t } = usePreferences();
   const [sources, setSources] = useState(null);
   const [setup, setSetup] = useState(null);
   const [file, setFile] = useState(null);
@@ -33,7 +50,7 @@ export default function KnowledgeSettings() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [pollError, setPollError] = useState('');
-  const [presetPending, setPresetPending] = useState(false);
+  const [presetPending, setPresetPending] = useState({ dirty: false, busy: false });
 
   async function refresh() {
     const data = await call('');
@@ -45,6 +62,10 @@ export default function KnowledgeSettings() {
   useEffect(() => {
     refresh().catch(failure => setError(failure.message));
   }, []);
+
+  useEffect(() => {
+    if (sources || error) onProgress?.({ sources: Boolean(sources?.length), setup });
+  }, [sources, setup, error, onProgress]);
 
   const running = setup?.status === 'running';
   useEffect(() => {
@@ -138,77 +159,103 @@ export default function KnowledgeSettings() {
     perform(async () => setAnswer(await call('/test', 'POST', { question })));
   }
 
-  if (!sources) return <p role="status">{error || 'Loading the Knowledge Base…'}</p>;
+  if (!sources) return error ? <div>
+    <p role="alert">{explain(error, t)}</p>
+    <button disabled={busy} onClick={() => perform(refresh)}>{t('Reload sources', '重新載入資料來源')}</button>
+  </div> : <p role="status">{t('Loading the Knowledge Base…', '正在載入知識庫…')}</p>;
   return <section className="knowledge-settings">
-    <h2>Knowledge Base</h2>
-    <p>Add documents or public webpages your AI should learn from. Changes stay in the draft until setup succeeds.</p>
-    {error && <p role="alert">{error}</p>}
-    {replacement && <div className="knowledge-replacement">
-      <strong>Replacing {replacement.name}</strong>
-      <button className="ownchat-secondary" onClick={resetEditor} disabled={busy}>Cancel replacement</button>
-    </div>}
-    <div className="knowledge-source-options">
-      <form onSubmit={submitFile}>
-        <h3>Document</h3>
-        <p>PDF, Word (DOCX), Markdown, TXT or CSV. Maximum 10 MiB per file.</p>
-        <label>Knowledge file
-          <input key={fileInputKey} type="file" accept=".pdf,.docx,.md,.markdown,.txt,.csv"
-            onChange={event => setFile(event.target.files[0] || null)} disabled={busy || running} />
-        </label>
-        <button type="submit" disabled={busy || running || !file}>{replacement ? 'Replace with file' : 'Add file'}</button>
-      </form>
-      <form onSubmit={submitUrl}>
-        <h3>Public webpage</h3>
-        <p>Enter a public HTML webpage URL. OwnChat reads its text when setup runs.</p>
-        <label>Webpage URL
-          <input type="url" required value={url} onChange={event => setUrl(event.target.value)}
-            placeholder="https://example.com/about" disabled={busy || running} />
-        </label>
-        <button type="submit" disabled={busy || running || !url}>{replacement ? 'Replace with URL' : 'Add webpage'}</button>
-      </form>
+    {error && <p role="alert">{explain(error, t)}</p>}
+    <div hidden={step && step !== 'knowledge'}>
+      <h2>{t('Knowledge Base', '建立知識庫')}</h2>
+      <p>{t('Add documents or public webpages. Your changes stay in the draft until setup succeeds.',
+        '加入文件或公開網頁。變更會保留在草稿中，直到設定成功才會發布。')}</p>
+      {replacement && <div className="knowledge-replacement">
+        <strong>{t('Replacing ', '正在替換 ')}{replacement.name}</strong>
+        <button className="ownchat-secondary" onClick={resetEditor} disabled={busy}>{t('Cancel replacement', '取消替換')}</button>
+      </div>}
+      <div className="knowledge-source-options">
+        <form onSubmit={submitFile}>
+          <h3>{t('Document', '上傳文件')}</h3>
+          <p>{t('PDF, Word (DOCX), Markdown, TXT or CSV. Maximum 10 MiB per file.',
+            '支援 PDF、Word (DOCX)、Markdown、TXT 或 CSV。每個檔案上限 10 MiB。')}</p>
+          <label>{t('Knowledge file', '選擇文件')}
+            <input key={fileInputKey} type="file" accept=".pdf,.docx,.md,.markdown,.txt,.csv"
+              onChange={event => setFile(event.target.files[0] || null)} disabled={busy || running} />
+          </label>
+          <button type="submit" disabled={busy || running || !file}>
+            {replacement ? t('Replace with file', '替換為文件') : t('Add file', '加入文件')}
+          </button>
+        </form>
+        <form onSubmit={submitUrl}>
+          <h3>{t('Public webpage', '公開網頁')}</h3>
+          <p>{t('Enter a public HTML webpage URL. OwnChat reads its text when setup runs.',
+            '輸入公開 HTML 網頁的網址。OwnChat 會在啟用時讀取網頁文字。')}</p>
+          <label>{t('Webpage URL', '網頁網址')}
+            <input type="url" required value={url} onChange={event => setUrl(event.target.value)}
+              placeholder="https://example.com/about" disabled={busy || running} />
+          </label>
+          <button type="submit" disabled={busy || running || !url}>
+            {replacement ? t('Replace with URL', '替換為網頁') : t('Add webpage', '加入網頁')}
+          </button>
+        </form>
+      </div>
+      <h3>{t('Draft sources', '草稿來源')} ({sources.length})</h3>
+      {sources.length ? <ul className="knowledge-source-list">
+        {sources.map(source => <li key={source.id}>
+          <div><strong>{source.name}</strong><small>{source.kind === 'url' ? t('Public webpage', '公開網頁') : t('Document', '文件')}</small></div>
+          <div className="knowledge-source-actions">
+            <button className="ownchat-secondary" disabled={busy || running} aria-label={t('Replace ', '替換 ') + source.name}
+              onClick={() => replace(source)}>{t('Replace', '替換')}</button>
+            <button className="ownchat-secondary" disabled={busy || running} aria-label={t('Delete ', '刪除 ') + source.name}
+              onClick={() => remove(source)}>{t('Delete', '刪除')}</button>
+          </div>
+        </li>)}
+      </ul> : <p>{t('No sources added yet.', '尚未加入任何來源。')}</p>}
     </div>
-    <h3>Draft sources ({sources.length})</h3>
-    {sources.length ? <ul className="knowledge-source-list">
-      {sources.map(source => <li key={source.id}>
-        <div><strong>{source.name}</strong><small>{source.kind === 'url' ? 'Public webpage' : 'Document'}</small></div>
-        <div className="knowledge-source-actions">
-          <button className="ownchat-secondary" disabled={busy || running} aria-label={'Replace ' + source.name} onClick={() => replace(source)}>Replace</button>
-          <button className="ownchat-secondary" disabled={busy || running} aria-label={'Delete ' + source.name} onClick={() => remove(source)}>Delete</button>
-        </div>
-      </li>)}
-    </ul> : <p>No sources added yet.</p>}
-    <PresetSettings activeVersion={setup?.active_version} running={running} onPending={setPresetPending} />
-    <div className="knowledge-setup">
-      <h2>Setup Wizard</h2>
-      <p>Save both model configurations and add your sources. Setup will build and test a searchable Knowledge Base and generate the saved preset answers.</p>
-      <p>{setup?.active_version != null ? 'Active version ' + setup.active_version + ' is available.' : 'No active Knowledge Base yet.'}</p>
+    <div hidden={step && step !== 'presets'}>
+      <PresetSettings activeVersion={setup?.active_version} running={running} onPending={setPresetPending} />
+    </div>
+    <div className="knowledge-setup" hidden={step && step !== 'activate'}>
+      <h2>{t('Activate AI', '啟用 AI')}</h2>
+      <p>{t('Save both models and add at least one source. Setup tests your AI and regenerates preset answers using your saved settings. This uses model quota.',
+        '請先儲存兩個模型並加入至少一個來源。啟用時會測試 AI，並依已儲存的設定重新產生預設答案，這會消耗模型額度。')}</p>
+      {presetPending.busy && <p role="status">{t('Saving preset changes…', '正在儲存預設問答…')}</p>}
+      {presetPending.dirty && <p>{t('Only saved preset questions will be published.', '只會發布已儲存的預設問題。')}</p>}
+      <p>{setup?.active_version != null
+        ? t('Active version ' + setup.active_version + ' is available.', '目前使用版本 ' + setup.active_version + '。')
+        : t('No active Knowledge Base yet.', '尚未發布知識庫。')}</p>
       {setup && <>
-        <label>Setup progress
+        <label>{t('Setup progress', '設定進度')}
           <progress max={100} value={setup.progress} />
         </label>
-        <p role="status">{stages[setup.stage] || 'Preparing setup'} · {setup.progress}%</p>
-        {pollError && <p role="alert">{pollError}</p>}
-        {setup.error && <p role="alert">{setup.error}</p>}
-        {setup.status === 'failed' && setup.active_version != null && <p>Your previous active version remains available.</p>}
+        <p role="status">{setupStage(setup.stage, t)} · {setup.progress}%</p>
+        {pollError && <p role="alert">{t('Connection lost. Retrying…', '連線中斷，正在重試…')}</p>}
+        {setup.error && <p role="alert">{explain(setup.error, t)}</p>}
+        {setup.status === 'failed' && setup.active_version != null && <p>{t('Your previous active version remains available.', '先前發布的版本仍可使用。')}</p>}
       </>}
-      <button onClick={startSetup} disabled={busy || running || presetPending || !sources.length}>
-        {running ? 'Setup running…' : setup?.status === 'failed' ? 'Retry setup' :
-          setup?.active_version != null ? 'Update Knowledge Base' : 'Start setup'}
+      <button onClick={startSetup} disabled={busy || running || presetPending.busy || !sources.length}>
+        {running ? t('Setup running…', '設定中…') : setup?.status === 'failed' ? t('Retry setup', '重試設定')
+          : setup?.active_version != null ? t('Update Knowledge Base', '更新知識庫') : t('Start setup', '開始設定')}
       </button>
-      {setup?.active_version != null && <form onSubmit={testAnswer}>
-        <label>Test question
-          <input value={question} required maxLength={4000} disabled={busy} onChange={event => {
-            setQuestion(event.target.value);
-            setAnswer(null);
-          }} />
-        </label>
-        <button type="submit" className="ownchat-secondary" disabled={busy || !question.trim()}>Test active Knowledge Base</button>
-        {answer && <div className="knowledge-answer">
-          <strong>Answer · version {answer.active_version}</strong>
-          <p>{answer.answer}</p>
-          {!!answer.sources?.length && <small>Sources: {answer.sources.join(', ')}</small>}
-        </div>}
-      </form>}
+      {setup?.active_version != null && <>
+        <a className="knowledge-chat" href="/chat">{t('Go to chat', '前往聊天')}</a>
+        <form onSubmit={testAnswer}>
+          <label>{t('Test question', '測試問題')}
+            <input value={question} required maxLength={4000} disabled={busy} onChange={event => {
+              setQuestion(event.target.value);
+              setAnswer(null);
+            }} />
+          </label>
+          <button type="submit" className="ownchat-secondary" disabled={busy || !question.trim()}>
+            {t('Test active Knowledge Base', '測試已發布的知識庫')}
+          </button>
+          {answer && <div className="knowledge-answer">
+            <strong>{t('Answer · version ', '回答 · 版本 ')}{answer.active_version}</strong>
+            <p>{answer.answer}</p>
+            {!!answer.sources?.length && <small>{t('Sources · ', '來源 · ')}{answer.sources.join(', ')}</small>}
+          </div>}
+        </form>
+      </>}
     </div>
   </section>;
 }

@@ -131,6 +131,7 @@ def create_app():
             "account_id": account[0] if account else None,
             "signup_mode": database().registration()["mode"],
             "google_client_id": google_client_id or None,
+            "site_language": chat_store().settings().site_language,
         }
 
     def claim_admin(code, email, password=None, google_sub=None):
@@ -451,7 +452,7 @@ def create_app():
                 turn['sources'] = []
         response.headers['Cache-Control'] = 'no-store'
         return {
-            **settings.model_dump(include={'name', 'avatar', 'description', 'welcome', 'access_mode'}),
+            **settings.model_dump(include={'name', 'avatar', 'description', 'welcome', 'access_mode', 'site_language'}),
             'ready': version is not None, 'active_version': version, 'authenticated': bool(account),
             'can_ask': version is not None and store.permits_live(settings, account) and all(remaining.values()),
             'signup_mode': database().registration()['mode'],

@@ -1,0 +1,199 @@
+body { margin: 0; }
+.ownchat-shell {
+  --canvas: #f5f5f7;
+  --surface: #fff;
+  --text: #1d1d1f;
+  --muted: #626267;
+  --line: #c7c7cd;
+  --accent: #0069d0;
+  --link: #0066c9;
+  --danger: #b42318;
+  --tint: #e7f1ff;
+  --shadow: 0 8px 32px rgb(0 0 0 / 5%);
+  color-scheme: light;
+  min-height: 100vh;
+  background: var(--canvas);
+  color: var(--text);
+  font: 400 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  accent-color: var(--accent);
+}
+.ownchat-shell[data-appearance="dark"] {
+  --canvas: #08080a;
+  --surface: #1c1c1e;
+  --text: #f5f5f7;
+  --muted: #b4b4bc;
+  --line: #56565e;
+  --link: #63b5ff;
+  --danger: #ff9691;
+  --tint: #163556;
+  color-scheme: dark;
+}
+.ownchat-shell *, .ownchat-shell { box-sizing: border-box; }
+.ownchat-shell :focus-visible { outline: 3px solid var(--link); outline-offset: 3px; }
+.ownchat-shell a { color: var(--link); text-underline-offset: .18em; }
+.ownchat-shell main { padding: 0 clamp(16px, 4vw, 64px) 64px; }
+.ownchat-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 16px clamp(16px, 4vw, 64px);
+  gap: 12px;
+}
+.ownchat-brand a, .site-preferences, .site-preferences label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ownchat-brand a {
+  color: var(--text);
+  font-weight: 700;
+  font-size: 1.32rem;
+  letter-spacing: -.045em;
+  text-decoration: none;
+}
+.site-preferences { gap: 20px; }
+.site-preferences select {
+  border: none;
+  background: var(--canvas);
+  color: var(--text);
+  cursor: pointer;
+  min-height: 40px;
+  font-size: .875rem;
+  font-weight: 500;
+  font-family: inherit;
+}
+.ownchat-panel {
+  max-width: 460px;
+  margin: clamp(42px, 10vh, 112px) auto 0;
+  animation: ownchat-enter .35s ease-out;
+}
+.ownchat-panel, .first-run > :is(.setup-guide, .auth-fields) {
+  background: var(--surface);
+  border-radius: 28px;
+  padding: clamp(22px, 4vw, 38px);
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}
+.ownchat-panel h1, .ownchat-panel h2, .ownchat-panel h3 {
+  line-height: 1.18;
+  letter-spacing: -.035em;
+  text-wrap: balance;
+  font-weight: 650;
+}
+.ownchat-panel h1 { margin: 0 0 12px; font-size: clamp(1.85rem, 4vw, 2.35rem); }
+.ownchat-panel h2 { font-size: 1.55rem; margin: 0 0 12px; }
+.ownchat-panel p { color: var(--muted); }
+.ownchat-panel form { display: grid; gap: 16px; margin-top: 24px; }
+.ownchat-panel label { display: grid; gap: 6px; font-size: .94rem; font-weight: 550; }
+.ownchat-panel :is(input, textarea, select, button) {
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+}
+.ownchat-panel :is(input:not([type="radio"], [type="checkbox"], [type="range"]), textarea, select) {
+  background: var(--surface);
+  width: 100%;
+  border: 1px solid var(--line);
+  padding: 12px 14px;
+  border-radius: 12px;
+  font-size: 1rem;
+  font-weight: 400;
+}
+.ownchat-panel textarea { min-height: 88px; }
+.ownchat-panel button {
+  background: var(--accent);
+  color: #fff;
+  border: 1px solid transparent;
+  border-radius: 99px;
+  padding: 11px 20px;
+  cursor: pointer;
+  font-weight: 550;
+  transition: filter .18s ease, transform .18s ease;
+}
+.ownchat-panel button:not(:disabled):hover { filter: brightness(1.08); }
+.ownchat-panel button:not(:disabled):active { transform: scale(.985); }
+.ownchat-panel button:disabled { opacity: .55; cursor: not-allowed; }
+.ownchat-panel .ownchat-secondary { background: var(--tint); color: var(--link); }
+.ownchat-panel [role="alert"] { color: var(--danger); }
+.ownchat-panel summary { cursor: pointer; color: var(--link); }
+.auth-fields a { display: inline-block; margin-top: 18px; }
+.ownchat-panel.first-run {
+  margin-top: clamp(12px, 4vh, 56px);
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  max-width: 980px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.setup-symbol, .first-run h1 { grid-column: 1 / -1; text-align: center; }
+.setup-symbol { line-height: 0; filter: drop-shadow(0 7px 10px rgb(51 103 243 / .16)); }
+.first-run h1 { font-size: clamp(2.1rem, 5vw, 3.6rem); margin-bottom: clamp(10px, 3vh, 32px); }
+.first-run p { font-size: .94rem; margin: 12px 0; }
+.first-run .setup-method {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: var(--canvas);
+  border-radius: 12px;
+  padding: 4px;
+  margin: 22px 0 14px;
+}
+.setup-method button {
+  background: transparent;
+  color: var(--muted);
+  border-radius: 9px;
+  padding: 8px 4px;
+  font-size: .875rem;
+}
+.setup-method button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 6px rgb(0 0 0 / 12%);
+}
+.setup-terminal { background: #16181f; color: #fafafa; padding: 19px; border-radius: 15px; }
+.setup-terminal code {
+  display: block;
+  user-select: all;
+  font: .9rem/1.65 ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere;
+}
+.setup-terminal button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: #30333e;
+  margin: 14px 0 0 auto;
+  padding: 7px 12px;
+  font-size: .825rem;
+}
+.setup-guide details { margin-top: 16px; font-size: .94rem; }
+.ownchat-admin-panel { max-width: 1060px; margin-top: 26px; }
+@keyframes ownchat-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (max-width: 780px) {
+  .ownchat-panel.first-run { grid-template-columns: minmax(0, 1fr); max-width: 510px; }
+  .ownchat-panel.first-run > :is(.setup-guide, .auth-fields) { padding: 22px; }
+}
+@media (max-width: 440px) {
+  .site-preferences { gap: 8px; }
+  .site-preferences svg { display: none; }
+  .ownchat-brand { gap: 4px; padding-inline: 12px; }
+  .ownchat-brand a { font-size: 1.1rem; }
+  .ownchat-brand a svg { width: 24px; }
+  .site-preferences select { font-size: .8rem; }
+  .first-run h1 { font-size: 2rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ownchat-shell *, .ownchat-shell *::before, .ownchat-shell *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

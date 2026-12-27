@@ -1,32 +1,116 @@
 # OwnChat user guide
 
+English · [繁體中文](user-guide.zh-TW.md) · [Overview](../README.md)
+
+Try a small file first. Save “The studio opens at 9 am” as `hours.txt`. After setup, ask “When does the studio open?” and compare the answer with your file.
+
 ## Run OwnChat
 
-Use [Docker Run](../README.md#quick-start) or Docker Compose v2 on an Intel/AMD x64 or ARM64 computer. Both methods start a local server on port 3000. Use the same method for updates so you keep the same data volume.
+Choose one method on an x64 or ARM64 computer with Docker running. Both serve [Admin](http://localhost:3000/admin) and [Chat](http://localhost:3000/chat). Use the same method and data volume for updates. Version 0.2.0 uses the earlier interface. [Build from source](#build-from-source) to try guided setup before release.
+
+### Docker Run
+
+Use the [quick start](../README.md#quick-start) for the latest published release.
 
 ### Docker Compose
 
-Save [docker-compose.yml](../docker-compose.yml) in a dedicated directory. Open a terminal there and run the following commands. You only need the Compose file and Docker.
+Save [docker-compose.yml](../docker-compose.yml) in its own folder. In a terminal there, run `docker compose up -d` with Compose v2.
 
-```sh
-docker compose up -d
-docker compose logs -f ownchat
-```
+### Build from source
 
-Copy the **Setup Code** from the startup logs. Press Ctrl+C to stop following the logs. Open [Admin](http://localhost:3000/admin) and enter the code to create your administrator account. The code survives restarts until the first administrator signs up. After that, even a code still visible in old logs cannot claim the account again.
+From the repository root, run `docker build -t ownchat:local .`. In the Docker Run command, replace the final image name with `ownchat:local`. For Compose, set `OWNCHAT_IMAGE=ownchat:local` in a local `.env` and run `docker compose up -d --pull never`. Rebuild locally for updates.
 
-Keep logs private. If other people can read them, set a long random `OWNCHAT_SETUP_CODE` in a private `.env` file before starting Compose. For Docker Run pass `--env-file .env` before the image name. A supplied code takes precedence and is never printed.
+## Four steps to your first answer
+
+The sidebar shows saved progress. On mobile, tap **Setup progress** to see all seven sections. Only four are required. Reload to resume at the next step. Unsaved edits may be lost.
+
+### 1. Create your administrator
+
+Open [Admin](http://localhost:3000/admin). For version 0.2.0, use the matching command in the table. In guided setup, choose **Docker Run** or **Docker Compose**, click **Copy command** and run it in Terminal or PowerShell on the Docker host. If copying fails, select the matching command below.
+
+| Method | Show only the setup code |
+| --- | --- |
+| Docker Run | `docker exec ownchat cat /app/data/setup-code` |
+| Compose, in your project folder | `docker compose exec -T ownchat cat /app/data/setup-code` |
+
+Paste the result under **Setup code**. Enter your email and a password of at least eight characters, then create your account. The code survives restarts and expires when the first administrator signs up. Keep it private, including any startup logs containing it.
+
+**No code?** Wait until Admin loads, then retry. Check `docker ps` for a different container name or `docker compose ps` for the service. If you supplied `OWNCHAT_SETUP_CODE`, use its value directly. A manual code takes precedence and generates no new file. Existing installations show sign-in.
 
 ### Version 0.1.0
 
-The original 0.1.0 image does not generate a code. This also applies while `latest` points to 0.1.0. Before starting, create a private `.env` containing `OWNCHAT_SETUP_CODE=` followed by a unique random value from a password manager. With Compose, set `OWNCHAT_IMAGE=ghcr.io/pong1013/ownchat:0.1.0` on a separate line to pin this version. With Docker Run, add `--env-file .env` before the image name. If you already started without a code, recreate the container with this setting and the same volume. Use the value from the file on the admin page.
+This version requires a manual code. For any version, you can supply your own before startup. Save `OWNCHAT_SETUP_CODE=` followed by a long unique value from a password manager in a private `.env`. Keep it out of Git. Compose reads it beside the Compose file. For Docker Run, insert `--env-file .env` before the image name. Recreate the container with the same volume to apply changes.
 
-### Configure your AI
+### 2. Set up AI models
 
-1. In **AI model configuration**, choose a recommended configuration or select a provider yourself. Enter any required API keys. Test and save **both** the chat and embedding models.
-2. In **Personalize your AI**, choose how the assistant answers, who can use it, and how many live questions it can accept. Save your settings.
-3. In **Knowledge Base**, add at least one source. Review the three default **Preset questions and answers** and save any draft changes.
-4. In **Setup Wizard**, click **Start setup**. Wait for an active version, then try **Test active Knowledge Base** or open [the chat page](http://localhost:3000/chat). Visitors sign in by default. To share with guests, select **Public chat** or **Limited public chat**.
+Select **AI models**. The chat model writes replies. The embedding model helps find relevant passages. You need both. For the shortest path, select **Google Gemini**, create a key and paste it into both API key fields. Test and save each model separately. Keys stay on the server and are hidden after saving.
+
+### Choose a model
+
+Check eligibility, privacy terms and billing before sending documents. Free plans and models vary by account, project and region. To keep model processing local, run both models locally.
+
+| Option | How to start | Allowance |
+| --- | --- | --- |
+| Gemini · one key for both roles | In [Google AI Studio](https://aistudio.google.com/apikey), choose **Create API key**, then select or create a project. Use `gemini-3.5-flash-lite` and `gemini-embedding-001`. | Eligible projects get a [free tier](https://aistudio.google.com/docs/pricing). [Daily requests](https://aistudio.google.com/docs/rate-limits) reset at midnight Pacific time. |
+| Groq · fast chat | Sign in to [Groq Console](https://console.groq.com/keys), select **Create API Key**, name it and confirm. Use `qwen/qwen3.8-27b`. | [Free limits](https://console.groq.com/docs/rate-limits) vary by model. The `x-ratelimit-reset-requests` header shows the reset countdown. |
+| OpenRouter · try different models | In [API Keys](https://openrouter.ai/settings/keys), choose **Create Key**, name it and confirm. `openrouter/free` selects an available free model. | [Per-minute and daily caps](https://openrouter.ai/docs/api_reference/limits) apply. Daily allowances reset at midnight UTC. |
+| Ollama · local processing | [Download Ollama](https://ollama.com/download), start it, then run `ollama pull llama3.2` and `ollama pull nomic-embed-text` on the host. | Uses your hardware without a cloud key or hosted quota. Check that the container can reach `http://host.docker.internal:11434`. |
+
+Groq and OpenRouter configure chat only. Paste the key under **Chat model** and choose a separate embedding provider such as Gemini or Ollama. With a custom [OpenAI-compatible endpoint](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/), supply the provider's base URL, model ID and credentials.
+
+**Advanced settings** are optional. Drag a slider or type an exact value. Lower temperature for more consistent replies, limit output tokens for shorter answers, or increase the timeout in seconds for slow connections. Change embedding dimensions only if supported. Restore defaults to let the provider choose.
+
+**Connection failed?** Check the model ID, key, base URL and remaining quota. For Ollama, check that the server is running, both models are installed and Docker can reach the host. Retry each test before saving.
+
+Connection tests, indexing, preset generation, and live questions call the configured providers. For hosted models, the provider receives the text needed for those operations. Check provider privacy terms and usage limits before uploading private material. OwnChat's live question limits apply independently of provider billing.
+
+### 3. Build your Knowledge Base
+
+Choose **Knowledge Base**, select `hours.txt` and click **Add file**. For a webpage, enter its URL and click **Add webpage**. Replace or delete draft sources here.
+
+Upload text-based PDF, DOCX, Markdown, TXT or CSV, or add a public HTTP or HTTPS webpage that serves HTML. OwnChat extracts selectable text from PDFs. Use UTF-8 for plain-text uploads. Each file or downloaded webpage is limited to 10 MiB. The draft supports up to 100 sources and 50 MiB of stored draft inputs. Large extracted documents or indexes can also hit processing limits.
+
+### 4. Activate AI
+
+Select **Activate AI** and **Start setup**. Watch the progress bar while OwnChat tests the models, indexes sources and generates preset answers. At 4/4 the sidebar collapses. Open [Chat](http://localhost:3000/chat) and ask your test question. Expand **Setup progress** again to manage any step.
+
+Adding, replacing or deleting a source edits the draft. Click **Update Knowledge Base** to publish changes. The wizard tests the saved model configurations, builds and tests the candidate Knowledge Base, generates the saved Preset Answers, and publishes them together. The previous active version stays available during the update and after a failure. Use **Retry setup** after correcting the problem. Run another successful setup to apply new model configurations to the published Knowledge Base.
+
+## Optional settings
+
+### Personalization
+
+Choose a name, avatar, introduction, welcome message and personality. **Knowledge Base only** asks the AI to stick to your sources. **Mixed answers** allows general knowledge. You can also show or hide source names.
+
+**Site language** controls the interface. A visitor's saved English or Traditional Chinese choice takes priority, then your site default, then their browser language. **Answer language** controls AI replies separately. The top bar remembers the language and appearance in this browser. Choose Light, Dark or System.
+
+### Preset questions
+
+Start with three questions or save up to 20. Enable **Limited public chat** to offer guests only these buttons. Activate again after changing draft questions. The shared answer cache lives in the persistent volume. Editing a published answer takes effect immediately and clears its source list.
+
+An administrator can edit a published Preset Answer without calling a model. The next successful setup regenerates answers from the saved draft and current assistant settings, replacing any manual edits. Opening an already generated answer as a visitor uses the stored answer and does not spend a live question or call the provider. Each visitor can open a given answer once per published version.
+
+### Access and live question limits
+
+| Chat mode | What visitors can do |
+| --- | --- |
+| **Public chat** | Guests and signed-in visitors can ask live questions and open available presets. |
+| **Limited public chat** | Guests can open presets. Sign-in unlocks live questions. |
+| **Login required** | Visitors must sign in before using chat or presets. |
+
+Registration is a separate setting. **Public registration** allows account creation with a password or configured Google sign-in. **Restricted registration** requires an allowed, verified Google email or domain for new accounts. **Closed registration** blocks new accounts. Existing accounts can still sign in.
+
+Live question limits default to 10 per visitor and 100 across all visitors each day. They reset at midnight UTC. Set either limit to zero to block live questions at that level. Signed-in usage is tied to the account. Guest usage is tied to a signed browser cookie, so switching browsers or clearing cookies can reset an individual guest's allowance. The shared limit still applies.
+
+Guest preset usage also depends on the browser cookie. The default combination of **Login required** and **Closed registration** limits a new installation to the administrator. Change these separately under **Access & registration**.
+
+## Share and maintain your site
+
+### Optional sign-in and HTTPS settings
+
+Set `OWNCHAT_GOOGLE_CLIENT_ID` in `.env` to a Google OAuth Web client ID if you want Google sign-in. Add your app's browser origin to the client's **Authorized JavaScript origins**. For local setup, add `http://localhost` and `http://localhost:3000`. [Google client setup](https://developers.google.com/identity/oauth2/web/guides/get-google-api-clientid)
+
+When serving OwnChat over HTTPS, set `OWNCHAT_SECURE_COOKIE=true` in `.env` so browsers send session and visitor cookies only over HTTPS. Leave the default for the local HTTP quickstart. After changing environment variables, run `docker compose up -d` to apply them. The default port is bound to localhost. To share externally, configure an HTTPS reverse proxy on the host and review visitor access first.
 
 ### Back up and update
 
@@ -42,55 +126,11 @@ id=$(docker compose ps -aq ownchat)
 
 Verify the backup before replacing a container. For Compose, use `docker compose pull` followed by `docker compose up -d`. For Docker Run, use `docker pull ghcr.io/pong1013/ownchat:latest`, then `docker rm ownchat` and repeat the original run command with the same volume and any custom settings.
 
-To build from a source checkout, run `docker build -t ownchat:local .` in the repository root. Set `OWNCHAT_IMAGE=ownchat:local` in `.env` and run `docker compose up -d --pull never`. Rebuild locally for updates.
-
 For an older ArticleMind installation, start with a fresh OwnChat volume and reimport your original documents from the new administrator page.
-
-### Optional sign-in and HTTPS settings
-
-Set `OWNCHAT_GOOGLE_CLIENT_ID` in `.env` to a Google OAuth Web client ID if you want Google sign-in. Add your app's browser origin to the client's **Authorized JavaScript origins**. For local setup, add `http://localhost` and `http://localhost:3000`. [Google client setup](https://developers.google.com/identity/oauth2/web/guides/get-google-api-clientid)
-
-When serving OwnChat over HTTPS, set `OWNCHAT_SECURE_COOKIE=true` in `.env` so browsers send session and visitor cookies only over HTTPS. Leave the default for the local HTTP quickstart. After changing environment variables, run `docker compose up -d` to apply them. The default port is bound to localhost. To share externally, configure an HTTPS reverse proxy on the host and review visitor access first.
-
-## Choose a model
-
-The chat model writes replies. The embedding model makes the Knowledge Base searchable. You can use different providers for each.
-
-Free-tier information was checked on **2026-12-24**. Model access and limits can vary by account, project, region, and provider policy. Confirm eligibility in the provider dashboard before uploading content or enabling billing.
-
-| Configuration | Model IDs | Free allowance and reset |
-| --- | --- | --- |
-| **Google Gemini free-tier starter** | Chat `gemini-3.5-flash-lite`, embedding `gemini-embedding-001` | Both have a free tier for eligible projects. Daily request limits reset at midnight Pacific time. Google lists free-tier input as eligible for use to improve its products. [Pricing](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite) · [Embedding pricing](https://aistudio.google.com/docs/pricing#gemini-embedding) · [Rate limits](https://aistudio.google.com/docs/rate-limits) |
-| **Groq fast chat** | Chat `qwen/qwen3.8-27b` | The listed Free plan has 10 requests/minute, 100 requests/day, 8,000 tokens/minute and 200,000 tokens/day for this model. The `x-ratelimit-reset-requests` response header gives the daily request reset countdown. Pair it with a separate embedding model. [Model](https://console.groq.com/docs/model/qwen/qwen3.8-27b) · [Rate limits](https://console.groq.com/docs/rate-limits) |
-| **OpenRouter free model router** | Chat `openrouter/free` | Routes to available free models. The standard allowance is 20 requests/minute and 50 per UTC day, with a higher daily allowance for qualifying credit purchases. Pair it with a separate embedding model. [Free models](https://openrouter.ai/collections/free-models) · [Rate limits](https://openrouter.ai/docs/api_reference/limits) |
-| **Cloudflare Workers AI** (custom endpoint) | Chat `@cf/google/gemma-4-26b-a4b-it` | Select **OpenAI-compatible API** and use the Cloudflare API token and base URL `https://api.cloudflare.com/client/v4/accounts/<account_id>/ai/v1`. Workers Free includes 10,000 Neurons per day, reset at 00:00 UTC. Paid plans can bill for extra usage. Test the connection and select a separate embedding model. [Model](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/) · [Endpoint](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/) · [Pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) |
-| **Ollama on your machine** | Chat `llama3.2`, embedding `nomic-embed-text` | Local inference runs on your hardware without a hosted API quota. Pull both models with Ollama and make the Ollama server reachable from the container. The template uses `http://host.docker.internal:11434`. [Chat model](https://ollama.com/library/llama3.2) · [Embedding model](https://ollama.com/library/nomic-embed-text) |
-
-Connection tests, indexing, preset generation, and live questions call the configured providers. For hosted models, the provider receives the text needed for those operations. Check provider privacy terms and usage limits before uploading private material. OwnChat's live question limits apply independently of provider billing.
-
-## Sources and updates
-
-Upload text-based PDF, DOCX, Markdown, TXT or CSV, or add a public HTTP or HTTPS webpage that serves HTML. OwnChat extracts selectable text from PDFs. Use UTF-8 for plain-text uploads. Each file or downloaded webpage is limited to 10 MiB. The draft supports up to 100 sources and 50 MiB of stored draft inputs. Large extracted documents or indexes can also hit processing limits.
-
-Adding, replacing or deleting a source edits the draft. Click **Update Knowledge Base** to publish changes. The wizard tests the saved model configurations, builds and tests the candidate Knowledge Base, generates the saved Preset Answers, and publishes them together. The previous active version stays available during the update and after a failure. Use **Retry setup** after correcting the problem. Run another successful setup to apply new model configurations to the published Knowledge Base.
-
-An administrator can edit a published Preset Answer without calling a model. The next successful setup regenerates answers from the saved draft and current assistant settings, replacing any manual edits. Opening an already generated answer as a visitor uses the stored answer and does not spend a live question or call the provider. Each visitor can open a given answer once per published version.
-
-## Access and live question limits
-
-| Chat mode | What visitors can do |
-| --- | --- |
-| **Public chat** | Guests and signed-in visitors can ask live questions and open available presets. |
-| **Limited public chat** | Guests can open presets. Sign-in unlocks live questions. |
-| **Login required** | Visitors must sign in before using chat or presets. |
-
-Registration is a separate setting. **Public registration** allows account creation with a password or configured Google sign-in. **Restricted registration** requires an allowed, verified Google email or domain for new accounts. **Closed registration** blocks new accounts. Existing accounts can still sign in.
-
-Live question limits default to 10 per visitor and 100 across all visitors each day. They reset at midnight UTC. Set either limit to zero to block live questions at that level. Signed-in usage is tied to the account. Guest usage is tied to a signed browser cookie, so switching browsers or clearing cookies can reset an individual guest's allowance. The shared limit still applies.
 
 ## Verify locally
 
-With Node.js 20 or newer, pnpm, and Python 3.11 or newer, run the repository's verification from its root:
+Use Node.js 20 or newer, pnpm and Python 3.11 or newer. Run these checks from the repository root.
 
 ```sh
 (cd chatbot-gui && pnpm install --frozen-lockfile)

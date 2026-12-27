@@ -24,3 +24,21 @@ class ChatTests(unittest.TestCase):
             status = client.get('/api/chat/status').json()
             self.assertEqual(status['name'], 'My assistant')
             self.assertNotIn('system_prompt', status)
+
+    def test_site_language_is_public_but_independent_of_answer_language(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, {
+            'OWNCHAT_DATA_DIR': directory, 'OWNCHAT_SETUP_CODE': 'test-code',
+        }), TestClient(create_app()) as client:
+            self.assertIsNone(client.get('/api/auth/status').json()['site_language'])
+            client.post('/api/auth/setup', json={
+                'email': 'owner@example.test', 'password': 'example-password', 'setup_code': 'test-code',
+            })
+            settings = client.get('/api/admin/chat-settings').json()
+            settings.update(language='Spanish', site_language='zh-TW')
+            self.assertEqual(client.post('/api/admin/chat-settings', json=settings).status_code, 200)
+            self.assertEqual(client.get('/api/admin/chat-settings').json()['language'], 'Spanish')
+            settings.update(site_language='unknown')
+            self.assertEqual(client.post('/api/admin/chat-settings', json=settings).status_code, 422)
+            client.cookies.clear()
+            for path in ('/api/auth/status', '/api/chat/status'):
+                self.assertEqual(client.get(path).json()['site_language'], 'zh-TW')
