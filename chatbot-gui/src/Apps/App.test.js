@@ -579,3 +579,74 @@ test('optional forms explain registration and preset answer publication in Tradi
   fireEvent.click(await screen.findByRole('button', { name: '新增問題' }));
   expect(screen.getByLabelText('預設問題 1')).toBeVisible();
 });
+
+test('chat follows the site language until a visitor chooses another, preserving supplied content', async () => {
+  window.history.replaceState({}, '', '/chat');
+  fetch.mockImplementation(() => response({
+    name: 'Career AI', site_language: 'zh-TW', description: 'My work', welcome: 'Welcome!',
+    access_mode: 'limited', authenticated: false, ready: true, signup_mode: 'closed',
+    presets: [{ id: 42, question: 'Where?' }],
+  }));
+  render(<App />);
+  expect(await screen.findByRole('link', { name: '登入' })).toHaveAttribute('href', '/login');
+  expect(screen.getByText('My work')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Where?' })).toBeEnabled();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  fireEvent.change(screen.getByLabelText('語言'), { target: { value: 'en' } });
+  expect(screen.getByRole('link', { name: 'Sign in' })).toBeVisible();
+  expect(screen.getByText('Welcome!')).toBeVisible();
+});
+
+test('conversation replaces welcome and keeps live and cached turns in order with current limits', async () => {
+  window.history.replaceState({}, '', '/chat');
+  fetch.mockImplementationOnce(() => response({
+    name: 'Studio', site_language: 'zh-TW', welcome: 'Hello!', ready: true, authenticated: true,
+    access_mode: 'limited', can_ask: true, remaining_user: 2, remaining_global: 8,
+    presets: [{ id: 2, question: 'Hours?' }],
+  })).mockImplementationOnce(() => response({
+    answer: 'Today.', sources: ['source.md'], remaining_user: 1, remaining_global: 7,
+  })).mockImplementationOnce(() => response({
+    question: 'Hours?', answer: '9 am.', remaining_user: 1, remaining_global: 0,
+  }));
+  render(<App />);
+  fireEvent.change(await screen.findByLabelText('你的問題'), { target: { value: 'When?' } });
+  fireEvent.click(screen.getByRole('button', { name: '提問' }));
+  expect(await screen.findByText('Today.')).toBeVisible();
+  expect(screen.queryByText('Hello!')).toBeNull();
+  expect(screen.getByText('資料來源')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Hours?' }));
+  expect(await screen.findByText('9 am.')).toBeVisible();
+  const turns = screen.getAllByRole('article');
+  expect(turns[0]).toHaveTextContent('Today.');
+  expect(turns[1]).toHaveTextContent('9 am.');
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.getByText(/全站剩餘 0/)).toBeVisible();
+  expect(screen.getByText(/今日提問額度已用完/)).toBeVisible();
+});
+
+test('chat errors follow the displayed language even when the error occurred before switching', async () => {
+  window.history.replaceState({}, '', '/chat');
+  fetch.mockRejectedValueOnce(new Error('Failed to fetch'));
+  render(<App />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not connect');
+  fireEvent.change(screen.getByLabelText('Language'), { target: { value: 'zh-TW' } });
+  expect(screen.getByRole('alert')).toHaveTextContent('無法連線');
+});
+
+test('chat rechecks live access when a preset reveals renewed daily limits', async () => {
+  window.history.replaceState({}, '', '/chat');
+  const status = {
+    name: 'Studio', ready: true, access_mode: 'public', remaining_user: 1, remaining_global: 0,
+    can_ask: false, active_version: 1, presets: [{ id: 1, question: 'Where?' }],
+  };
+  fetch.mockImplementationOnce(() => response(status))
+    .mockImplementationOnce(() => response({
+      question: 'Where?', answer: 'Here.', active_version: 1, remaining_user: 2, remaining_global: 5,
+    }))
+    .mockImplementationOnce(() => response({ ...status, can_ask: true, remaining_user: 2, remaining_global: 5 }));
+  render(<App />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Where?' }));
+  expect(await screen.findByLabelText('Your question')).toBeVisible();
+  expect(screen.getByText('Here.')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Where? (used)' })).toBeDisabled();
+});
