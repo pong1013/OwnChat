@@ -1,0 +1,180 @@
+name: Publish OwnChat image
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag to backfill (e.g. v0.1.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/pong1013/ownchat
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  resolve:
+    if: github.event_name == 'release' || (github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - id: source
+        name: Resolve an existing release to one commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]]
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG")
+          jq -e --arg tag "$TAG" '.tag_name == $tag and .draft == false and .published_at != null' <<<"$release"
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            test "$sha" = "$GITHUB_SHA"
+          fi
+          if [[ "$TAG" == v0.1.0 ]]; then
+            test "$sha" = 486d44f2b5029536aea1cc2423a4c10df2d3c51d
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: resolve
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      ARCH: ${{ matrix.arch }}
+      SHA: ${{ needs.resolve.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
+      - name: Build and smoke-test the release on native hardware
+        run: |
+          set -euo pipefail
+          docker build --platform "linux/$ARCH" -t "localhost/ownchat:$ARCH" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$SHA" \
+            --label "org.opencontainers.image.version=${TAG#v}" .
+          python3 verification/issue-9/smoke.py --image "localhost/ownchat:$ARCH"
+          docker save -o "$RUNNER_TEMP/$ARCH.tar" "localhost/ownchat:$ARCH"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ownchat-${{ matrix.arch }}
+          path: ${{ runner.temp }}/${{ matrix.arch }}.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: [resolve, build]
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: ownchat-ghcr
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ownchat-*
+          merge-multiple: true
+      - name: Select version tags without moving aliases backwards
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.resolve.outputs.sha }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)" = "$SHA"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[]' | jq -s . > releases.json
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+
+          def parse(tag):
+              number = r"(0|[1-9][0-9]*)"
+              match = re.fullmatch(rf"v{number}\.{number}\.{number}(?:-([a-zA-Z0-9.-]+))?", tag)
+              if not match or len(tag) > 129:
+                  raise ValueError(f"Invalid release tag: {tag}")
+              suffix = match[4]
+              if suffix and any(not part or (part.isdigit() and part != str(int(part)))
+                                for part in suffix.split(".")):
+                  raise ValueError(f"Invalid prerelease tag: {tag}")
+              return tuple(map(int, match.groups()[:3])), suffix
+
+          def image_tags(tag, prerelease, releases):
+              version, suffix = parse(tag)
+              result = [tag[1:]]
+              if prerelease or suffix:
+                  return result
+              newer = []
+              for release in releases:
+                  if release.get("draft") or release.get("prerelease"):
+                      continue
+                  try:
+                      other, suffix = parse(release["tag_name"])
+                  except ValueError:
+                      continue
+                  if not suffix and other > version:
+                      newer.append(other)
+              for size in (2, 1, 0):
+                  if not any(v[:size] == version[:size] for v in newer):
+                      result.append(".".join(map(str, version[:size])) or "latest")
+              return result
+
+          if __name__ == "__main__":
+              tag = os.environ["TAG"]
+              with open("releases.json") as source:
+                  releases = json.load(source)
+              current = next(r for r in releases if r["tag_name"] == tag and not r["draft"])
+              with open("tags.txt", "w") as output:
+                  for name in image_tags(tag, current["prerelease"], releases):
+                      print(name, file=output)
+          PY
+      - name: Publish the two tested images as one manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! command -v podman || ! command -v skopeo; then
+            sudo apt-get update
+            sudo apt-get install -y podman skopeo
+          fi
+          podman manifest create localhost/ownchat:combined
+          for arch in amd64 arm64; do
+            podman load -i "$arch.tar"
+            podman image inspect "localhost/ownchat:$arch" |
+              jq -e --arg arch "$arch" '.[0] | (.Os // .OS) == "linux" and .Architecture == $arch'
+            podman manifest add localhost/ownchat:combined "containers-storage:localhost/ownchat:$arch"
+          done
+          auth="$RUNNER_TEMP/ghcr.json"
+          echo "$GH_TOKEN" | podman login --authfile "$auth" ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          export REGISTRY_AUTH_FILE="$auth"
+          while read -r name; do
+            # An alias can outlive its GitHub Release. Check the live version too.
+            if [[ "$name" != "${TAG#v}" ]]; then
+              skopeo list-tags "docker://$IMAGE" > registry.json
+              if jq -e --arg alias "$name" '.Tags | index($alias) != null' registry.json; then
+                current=$(skopeo inspect --no-tags "docker://$IMAGE:$name" |
+                  jq -er '.Labels["org.opencontainers.image.version"]')
+                [[ "$current" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+                if [[ "$(printf '%s\n' "$current" "${TAG#v}" | sort -V | tail -1)" != "${TAG#v}" ]]; then
+                  echo "Keeping $name at $current"
+                  continue
+                fi
+              fi
+            fi
+            podman manifest push --all localhost/ownchat:combined "docker://$IMAGE:$name"
+          done < tags.txt

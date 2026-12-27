@@ -12,6 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from pydantic import BaseModel, ConfigDict, Field
 
+from services.setup_code import generated_code
 from services.auth_service import AuthStore, SESSION_LIFETIME
 from services import chat_service, knowledge_service, model_service
 
@@ -81,16 +82,24 @@ def verify_google_identity(credential, client_id):
 def create_app():
     data_dir = Path(os.environ.get("OWNCHAT_DATA_DIR", "data"))
 
+    code_path = data_dir / "setup-code"
+    configured_code = os.environ.get("OWNCHAT_SETUP_CODE", "")
+    setup_code = configured_code
+
     @asynccontextmanager
     async def lifespan(_app):
+        nonlocal setup_code
         knowledge_service.KnowledgeStore(data_dir).recover()
+        if database().initialized():
+            code_path.unlink(missing_ok=True)
+        elif not configured_code:
+            setup_code = generated_code(code_path)
+            print(f"Setup Code: {setup_code}", flush=True)
         yield
 
     app = FastAPI(title="OwnChat", lifespan=lifespan)
-    setup_code = os.environ.get("OWNCHAT_SETUP_CODE", "")
     secure_cookie = os.environ.get("OWNCHAT_SECURE_COOKIE", "false").lower() == "true"
     google_client_id = os.environ.get("OWNCHAT_GOOGLE_CLIENT_ID", "")
-    # Delay opening the database until this deployment handles its first request.
     store = None
 
     def database():
@@ -124,16 +133,21 @@ def create_app():
             "google_client_id": google_client_id or None,
         }
 
+    def claim_admin(code, email, password=None, google_sub=None):
+        if database().initialized():
+            raise HTTPException(409, "The administrator has already been registered")
+        if not setup_code or not hmac.compare_digest(code.encode(), setup_code.encode()):
+            raise HTTPException(403, "Invalid setup code")
+        account = database().claim(email, password, google_sub)
+        if not account:
+            raise HTTPException(409, "The administrator has already been registered")
+        code_path.unlink(missing_ok=True)
+        return account
+
     @app.post("/api/auth/setup")
     def setup(credentials: SetupCredentials, request: Request, response: Response):
         require_same_origin(request)
-        if database().initialized():
-            raise HTTPException(409, "The administrator has already been registered")
-        if not setup_code or not hmac.compare_digest(credentials.setup_code.encode(), setup_code.encode()):
-            raise HTTPException(403, "Invalid setup code")
-        account = database().claim(credentials.email, credentials.password)
-        if not account:
-            raise HTTPException(409, "The administrator has already been registered")
+        account = claim_admin(credentials.setup_code, credentials.email, credentials.password)
         return begin_session(request, response, account)
 
     @app.post("/api/auth/login")
@@ -168,13 +182,7 @@ def create_app():
         except ValueError as error:
             raise HTTPException(401, 'Invalid Google identity') from error
         if credentials.setup_code is not None:
-            if database().initialized():
-                raise HTTPException(409, 'The administrator has already been registered')
-            if not setup_code or not hmac.compare_digest(credentials.setup_code.encode(), setup_code.encode()):
-                raise HTTPException(403, 'Invalid setup code')
-            account = database().claim(identity['email'], google_sub=identity['sub'])
-            if not account:
-                raise HTTPException(409, 'The administrator has already been registered')
+            account = claim_admin(credentials.setup_code, identity['email'], google_sub=identity['sub'])
         else:
             account = database().verify_google(identity['sub'])
             if not account:
