@@ -10,6 +10,7 @@ jest.mock('@react-oauth/google', () => ({
 beforeEach(() => {
   window.history.replaceState({}, '', '/');
   global.fetch = jest.fn();
+  localStorage.clear();
 });
 
 afterEach(() => {
@@ -23,8 +24,14 @@ test('shows setup to the first administrator on the home page', async () => {
   render(<App />);
   expect(await screen.findByRole('heading', { name: /create your administrator/i })).toBeInTheDocument();
   expect(screen.getByLabelText(/setup code/i)).toBeInTheDocument();
-  expect(screen.getByText('docker logs ownchat')).toBeInTheDocument();
-  expect(screen.getByText('docker compose logs ownchat')).toBeInTheDocument();
+  expect(screen.getByText('docker exec ownchat cat /app/data/setup-code')).toBeInTheDocument();
+  const writeText = jest.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  fireEvent.click(screen.getByRole('button', { name: 'Docker Compose' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Copy command' }));
+  expect(await screen.findByText('Copied')).toBeInTheDocument();
+  expect(writeText).toHaveBeenCalledWith('docker compose exec -T ownchat cat /app/data/setup-code');
+  delete navigator.clipboard;
   expect(screen.getByText('OWNCHAT_SETUP_CODE')).toBeInTheDocument();
 });
 
@@ -35,7 +42,7 @@ test('requires server-authenticated administrator for the admin page', async () 
   render(<App />);
   expect(await screen.findByRole('heading', { name: /administrator sign in/i })).toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: /ownchat administration/i })).not.toBeInTheDocument();
-  expect(screen.queryByText('docker logs ownchat')).not.toBeInTheDocument();
+  expect(screen.queryByText('docker exec ownchat cat /app/data/setup-code')).not.toBeInTheDocument();
 });
 
 test('shows the admin workspace only with a server-authenticated administrator', async () => {
@@ -390,4 +397,64 @@ test('administrator edits a draft question and a published answer separately', a
   fireEvent.change(screen.getByLabelText('Answer for Original question?'), { target: { value: 'Manual answer' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save answer for Original question?' }));
   expect(await screen.findByText('Published answer updated.')).toBeInTheDocument();
+});
+
+test('language and appearance preferences survive reopening the page', async () => {
+  fetch.mockImplementation(() => response({ initialized: false, authenticated: false }));
+  const first = render(<App />);
+  fireEvent.change(await screen.findByLabelText('Appearance'), { target: { value: 'dark' } });
+  fireEvent.change(screen.getByLabelText('Language'), { target: { value: 'zh-TW' } });
+  expect(await screen.findByLabelText('設定碼')).toBeInTheDocument();
+  first.unmount();
+  render(<App />);
+  expect(await screen.findByLabelText('設定碼')).toBeInTheDocument();
+  expect(document.documentElement.lang).toBe('zh-TW');
+  expect(screen.getByLabelText('外觀')).toHaveValue('dark');
+  fireEvent.change(screen.getByLabelText('外觀'), { target: { value: 'system' } });
+  expect(screen.getByLabelText('外觀')).toHaveValue('system');
+});
+
+test('uses browser language when no preference exists', async () => {
+  jest.spyOn(navigator, 'language', 'get').mockReturnValue('zh-TW');
+  fetch.mockImplementation(() => response({ initialized: true, authenticated: false, signup_mode: 'closed' }));
+  render(<App />);
+  expect(await screen.findByRole('heading', { name: '管理員登入' })).toBeInTheDocument();
+});
+
+test('offers manual copying when automatic copy fails', async () => {
+  fetch.mockImplementation(() => response({ initialized: false, authenticated: false }));
+  render(<App />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Copy command' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(/manually/i);
+});
+
+test('system appearance updates live unless an explicit theme is selected', async () => {
+  const media = { matches: true, addEventListener: jest.fn(), removeEventListener: jest.fn() };
+  const original = window.matchMedia;
+  window.matchMedia = () => media;
+  try {
+    fetch.mockImplementation(() => response({ initialized: true, authenticated: false }));
+    const { container } = render(<App />);
+    const control = await screen.findByLabelText('Appearance');
+    const shell = container.querySelector('.ownchat-shell');
+    expect(shell).toHaveAttribute('data-appearance', 'dark');
+    const update = media.addEventListener.mock.calls[0][1];
+    media.matches = false;
+    act(update);
+    expect(shell).toHaveAttribute('data-appearance', 'light');
+    fireEvent.change(control, { target: { value: 'dark' } });
+    act(update);
+    expect(shell).toHaveAttribute('data-appearance', 'dark');
+  } finally {
+    window.matchMedia = original;
+  }
+});
+
+test('an unclaimed site at the registration URL still offers first administrator setup', async () => {
+  window.history.replaceState({}, '', '/register');
+  fetch.mockImplementation(() => response({ initialized: false, signup_mode: 'closed', google_client_id: 'demo' }));
+  render(<App />);
+  fireEvent.change(await screen.findByLabelText('Setup code'), { target: { value: 'test-code' } });
+  expect(screen.queryByText(/registration is closed/i)).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Sign in with Google' })).toBeInTheDocument();
 });

@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate, useLocation } from 'react-router-dom';
 import { GoogleOAuthProvider, GoogleLogin } from '@react-oauth/google';
 import './App.css';
+import './Site.css';
+import SiteFrame, { usePreferences } from './Preferences';
+import { authMessage } from './AuthMessages';
+import SetupGuide from './SetupGuide';
 import ModelSettings from './ModelSettings';
 import KnowledgeSettings from './KnowledgeSettings';
 import ChatSettings from './ChatSettings';
@@ -75,6 +79,7 @@ function RegistrationSettings() {
 }
 
 function Administrator() {
+  const { t, language } = usePreferences();
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const registering = pathname === "/register";
@@ -152,68 +157,82 @@ function Administrator() {
   }
 
   if (!status) return <section className="ownchat-panel">{error
-    ? <p role="alert">{error}</p>
-    : <p role="status">Connecting to OwnChat…</p>}</section>;
+    ? <p role="alert">{authMessage(error, t)}</p>
+    : <p role="status">{t('Connecting to OwnChat…', '正在連線至 OwnChat…')}</p>}</section>;
 
   if (status.authenticated && status.role === 'admin') {
     return (
       <section className="ownchat-panel ownchat-admin-panel">
-        <h1>OwnChat administration</h1>
-        <p>Your administrator account is ready. Configure your AI and knowledge base here as setup becomes available.</p>
-        {error && <p role="alert">{error}</p>}
+        <h1>{t('OwnChat administration', 'OwnChat 管理中心')}</h1>
+        <p>{t('Configure your models and knowledge base to get started.', '設定模型與知識庫，開始使用你的 AI。')}</p>
+        {error && <p role="alert">{authMessage(error, t)}</p>}
         <ModelSettings request={request} />
         <KnowledgeSettings />
         <ChatSettings request={request} />
         <RegistrationSettings />
-        <button className="ownchat-secondary" onClick={logout} disabled={busy}>Sign out</button>
+        <button className="ownchat-secondary" onClick={logout} disabled={busy}>{t('Sign out', '登出')}</button>
       </section>
     );
   }
 
   if (status.authenticated) return <section className="ownchat-panel">
-    <h1>Signed in</h1>
-    <p>Continue to your chat, or sign out to switch accounts.</p>
-    <Link to="/chat">Go to chat</Link>
-    <button className="ownchat-secondary" onClick={logout} disabled={busy}>Sign out</button>
+    <h1>{t('Signed in', '已登入')}</h1>
+    <p>{t('Continue to your chat, or sign out to switch accounts.', '繼續聊天，或登出以切換帳號。')}</p>
+    <Link to="/chat">{t('Go to chat', '前往聊天')}</Link>
+    <button className="ownchat-secondary" onClick={logout} disabled={busy}>{t('Sign out', '登出')}</button>
   </section>;
 
+  const firstRun = !status.initialized;
+  const title = registering ? t('Create an account', '建立帳號')
+    : pathname === '/admin' ? t('Administrator sign in', '管理員登入') : t('Sign in', '登入');
   return (
-    <section className="ownchat-panel">
-      <h1>{status.initialized ? (registering ? 'Create an account' : pathname === '/admin' ? 'Administrator sign in' : 'Sign in') : 'Create your administrator'}</h1>
-      <p>{status.initialized
-        ? 'Sign in to manage your personal AI.'
-        : <>Find your one-time setup code by running <code>docker logs ownchat</code> or{' '}
-          <code>docker compose logs ownchat</code> on the host. If you set{' '}
-          <code>OWNCHAT_SETUP_CODE</code>, use that value instead. Keep the code private.</>}</p>
-      <form onSubmit={submit}>
-        {!status.initialized && (
-          <label>Setup code
-            <input type="password" required value={setupCode} autoComplete="off" onChange={event => setSetupCode(event.target.value)} />
+    <section className={firstRun ? 'ownchat-panel first-run' : 'ownchat-panel auth-panel'}>
+      {firstRun && <div aria-hidden="true" className="setup-symbol">
+        <svg width="68" height="68" viewBox="0 0 68 68">
+          <defs>
+            <linearGradient id="bubble" x1="0" y1="0" x2="0.9" y2="1">
+              <stop stopColor="#61e5ff" /><stop offset=".52" stopColor="#247aff"/><stop offset="1" stopColor="#6540df"/>
+            </linearGradient>
+          </defs>
+          <path fill="url(#bubble)" d="M34 3C16 3 2 15 2 32c0 10 5 17 12 22l-3 11 16-6 7 1c18 0 32-12 32-28S52 3 34 3Z" />
+          <path fill="white" d="M33 11c3 15 6 18 21 21-15 3-18 6-21 21-3-15-6-18-21-21 15-3 18-6 21-21Z"/>
+        </svg>
+      </div>}
+      <h1>{firstRun ? t('Create your administrator', '建立管理員帳號') : title}</h1>
+      {firstRun && <SetupGuide t={t} />}
+      <div className="auth-fields">
+        {firstRun && <h2>{t('Set up your account', '設定你的帳號')}</h2>}
+        <form onSubmit={submit}>
+          {!status.initialized && (
+            <label>{t('Setup code', '設定碼')}
+              <input type="password" required value={setupCode} autoComplete="off" onChange={event => setSetupCode(event.target.value)} />
+            </label>
+          )}
+          {(!registering || status.signup_mode === 'public' || !status.initialized) && <>
+          <label>{t('Email', '電子郵件')}
+            <input type="email" required value={email} autoComplete="username" onChange={event => setEmail(event.target.value)} />
           </label>
-        )}
-        {(!registering || status.signup_mode === 'public' || !status.initialized) && <>
-        <label>Email
-          <input type="email" required value={email} autoComplete="username" onChange={event => setEmail(event.target.value)} />
-        </label>
-        <label>Password
-          <input type="password" required minLength={status.initialized && !registering ? 1 : 8} value={password}
-            autoComplete={status.initialized ? 'current-password' : 'new-password'} onChange={event => setPassword(event.target.value)} />
-        </label>
-        <button type="submit" disabled={busy}>{busy ? 'Please wait…' : status.initialized ? registering ? 'Create account' : 'Sign in' : 'Create administrator'}</button>
-        </>}
-      </form>
-      {error && <p role="alert">{error}</p>}
-      {status.google_client_id && (!registering || status.signup_mode !== 'closed') &&
-        <div className="google-signin">
-          {!status.initialized && !setupCode ? <p>Enter your setup code above to enable Google sign-in.</p>
-            : <GoogleOAuthProvider clientId={status.google_client_id}>
-              <GoogleLogin onSuccess={googleSignIn} onError={() => setError('Google sign-in failed. Try again.')} />
-            </GoogleOAuthProvider>}
-        </div>}
-      {status.initialized && registering && <Link to="/login">Already have an account? Sign in</Link>}
-      {status.initialized && !registering && status.signup_mode !== 'closed' && <Link to="/register">Create an account</Link>}
-      {registering && status.signup_mode === 'closed' && <p>New registration is closed.</p>}
-      {registering && status.signup_mode === 'restricted' && <p>Register using your allowed Google account. Existing accounts can still sign in with their password.</p>}
+          <label>{t('Password', '密碼')}
+            <input type="password" required minLength={status.initialized && !registering ? 1 : 8} value={password}
+              placeholder={firstRun || registering ? t('At least 8 characters', '至少 8 個字元') : undefined}
+              autoComplete={!firstRun && !registering ? 'current-password' : 'new-password'} onChange={event => setPassword(event.target.value)} />
+          </label>
+          <button type="submit" disabled={busy}>{busy ? t('Please wait…', '請稍候…') : firstRun ? t('Create administrator', '建立管理員') : registering ? t('Create account', '建立帳號') : t('Sign in', '登入')}</button>
+          </>}
+        </form>
+        {error && <p role="alert">{authMessage(error, t)}</p>}
+        {status.google_client_id && (firstRun || !registering || status.signup_mode !== 'closed') &&
+          <div className="google-signin">
+            {!status.initialized && !setupCode ? <p>{t('Enter your setup code above to enable Google sign-in.', '請先輸入設定碼，即可使用 Google 登入。')}</p>
+              : <GoogleOAuthProvider clientId={status.google_client_id}>
+                <GoogleLogin key={language} locale={language} onSuccess={googleSignIn} onError={() => setError('Google sign-in failed. Try again.')} />
+              </GoogleOAuthProvider>}
+          </div>}
+        {status.initialized && registering && <Link to="/login">{t('Already have an account? Sign in', '已有帳號？登入')}</Link>}
+        {status.initialized && !registering && status.signup_mode !== 'closed' && <Link to="/register">{t('Create an account', '建立帳號')}</Link>}
+        {!firstRun && registering && status.signup_mode === 'closed' && <p>{t('New registration is closed.', '目前未開放註冊。')}</p>}
+        {!firstRun && registering && status.signup_mode === 'restricted' && <p>{t('Register using your allowed Google account. Existing accounts can still sign in with their password.', '請使用獲准的 Google 帳號註冊。現有使用者仍可使用密碼登入。')}</p>}
+      </div>
     </section>
   );
 }
@@ -221,23 +240,17 @@ function Administrator() {
 export default function App() {
   return (
     <BrowserRouter>
-      <div className="ownchat-shell">
-        <header className="ownchat-brand">
-          <Link to="/">OwnChat</Link>
-          <p>Create and share your own AI.</p>
-        </header>
-        <main>
-          <Routes>
-            <Route path="/" element={<Navigate to="/admin" replace />} />
-            <Route path="/admin" element={<Administrator />} />
-            <Route path="/login" element={<Administrator />} />
-            <Route path="/register" element={<Administrator />} />
-            <Route path="/chat" element={<ChatPage request={request} />} />
-            <Route path="/chatbot" element={<Navigate to="/chat" replace />} />
-            <Route path="*" element={<Navigate to="/admin" replace />} />
-          </Routes>
-        </main>
-      </div>
+      <SiteFrame>
+        <Routes>
+          <Route path="/" element={<Navigate to="/admin" replace />} />
+          <Route path="/admin" element={<Administrator />} />
+          <Route path="/login" element={<Administrator />} />
+          <Route path="/register" element={<Administrator />} />
+          <Route path="/chat" element={<ChatPage request={request} />} />
+          <Route path="/chatbot" element={<Navigate to="/chat" replace />} />
+          <Route path="*" element={<Navigate to="/admin" replace />} />
+        </Routes>
+      </SiteFrame>
     </BrowserRouter>
   );
 }
